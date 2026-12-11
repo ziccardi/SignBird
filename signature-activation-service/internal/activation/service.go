@@ -254,6 +254,13 @@ func (s *service) create(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	codes := r.Header.Values("X-TOTP-Code")
+	if len(codes) == 0 {
+		s.createAutomatic(w, r, signatureRequest{
+			CredentialID: input.CredentialID, Digest: input.Digest,
+			HashAlgorithm: input.HashAlgorithm, SignatureScheme: input.SignatureScheme,
+		})
+		return
+	}
 	if len(codes) != 1 || !sixDigits.MatchString(codes[0]) {
 		fail(w, http.StatusBadRequest, "A six-digit X-TOTP-Code is required")
 		return

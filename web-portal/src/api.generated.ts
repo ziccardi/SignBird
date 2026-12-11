@@ -173,6 +173,7 @@ export interface paths {
         };
         get: operations["listDigestSignatures"];
         put?: never;
+        /** @description Requires a fresh TOTP code unless the authenticated service account has an explicit automatic signing grant for the credential. */
         post: operations["createDigestSignature"];
         delete?: never;
         options?: never;
@@ -894,9 +895,9 @@ export interface operations {
     createDigestSignature: {
         parameters: {
             query?: never;
-            header: {
-                /** @description Fresh six-digit authenticator code for this change */
-                "X-TOTP-Code": components["parameters"]["TotpCodeHeader"];
+            header?: {
+                /** @description Fresh six-digit authenticator code for interactive signing. Omit for an explicitly authorized service account. */
+                "X-TOTP-Code"?: string;
             };
             path?: never;
             cookie?: never;
@@ -914,6 +915,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["SignedDigest"];
+                };
+            };
+            /** @description Automatic signing is not authorized for this identity and credential. */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Error"];
                 };
             };
             default: components["responses"]["Error"];

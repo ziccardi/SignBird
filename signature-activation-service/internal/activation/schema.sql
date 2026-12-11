@@ -41,3 +41,25 @@ CREATE TABLE IF NOT EXISTS document_grants (
     expires_at timestamptz NOT NULL,
     signature text NOT NULL DEFAULT ''
 );
+
+-- Signature history also records explicitly authorized actors without TOTP enrollment.
+ALTER TABLE signature_requests DROP CONSTRAINT IF EXISTS signature_requests_issuer_subject_fkey;
+
+CREATE TABLE IF NOT EXISTS automatic_signing_grants (
+    issuer text NOT NULL,
+    subject text NOT NULL,
+    client_id text NOT NULL CHECK (client_id <> ''),
+    credential_id text NOT NULL CHECK (credential_id ~ '^[a-f0-9]{32}$'),
+    PRIMARY KEY (issuer, subject, client_id, credential_id)
+);
+
+CREATE TABLE IF NOT EXISTS automatic_signing_audit (
+    request_id text PRIMARY KEY,
+    issuer text NOT NULL,
+    subject text NOT NULL,
+    client_id text NOT NULL,
+    credential_id text NOT NULL,
+    started_at timestamptz NOT NULL DEFAULT now(),
+    finished_at timestamptz,
+    outcome text NOT NULL CHECK (outcome IN ('STARTED', 'SIGNED', 'FAILED', 'DENIED'))
+);

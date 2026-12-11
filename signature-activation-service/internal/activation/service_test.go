@@ -95,7 +95,7 @@ func TestApprovalLifecycle(t *testing.T) {
 		for _, code := range codes {
 			r.Header.Add("X-TOTP-Code", code)
 		}
-		r = r.WithContext(context.WithValue(ctx, actorKey{}, actor{"issuer", subject}))
+		r = r.WithContext(context.WithValue(ctx, actorKey{}, actor{issuer: "issuer", subject: subject, clientID: "test-client"}))
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if w.Code != status {
@@ -127,7 +127,7 @@ func TestApprovalLifecycle(t *testing.T) {
 		status int
 	}{{oldCode, 400}, {changeCode, 200}, {changeCode, 400}} {
 		r := httptest.NewRequest(http.MethodPost, "/internal/activation/totp/consume", strings.NewReader(body(check.code)))
-		r = r.WithContext(context.WithValue(ctx, actorKey{}, actor{"issuer", "alice"}))
+		r = r.WithContext(context.WithValue(ctx, actorKey{}, actor{issuer: "issuer", subject: "alice"}))
 		w := httptest.NewRecorder()
 		s.consume(w, r)
 		if w.Code != check.status {
@@ -137,7 +137,7 @@ func TestApprovalLifecycle(t *testing.T) {
 
 	input := `{"credentialId":"` + credentialID + `","digest":"` + digest + `","hashAlgorithm":"SHA-512","signatureScheme":"ECDSA"}`
 	const path = "/v1/signatures/digest"
-	call("alice", "POST", path, input, 400)
+	call("alice", "POST", path, input, 403)
 	call("alice", "POST", path, input, 400, changeCode)
 	call("alice", "POST", path, strings.Replace(input, "SHA-512", "SHA-256", 1), 400, approvalCode)
 	call("alice", "POST", path, strings.Replace(input, "ECDSA", "RSASSA-PKCS1-v1_5", 1), 400, approvalCode)
@@ -160,6 +160,39 @@ func TestApprovalLifecycle(t *testing.T) {
 	if signed != 1 {
 		t.Fatalf("expected a single invocation of the signer, got %d", signed)
 	}
+	// Automatic signing requires the exact issuer, subject, client and credential grant.
+	call("job", "POST", path, input, 403)
+	if _, err := pool.Exec(ctx, `INSERT INTO automatic_signing_grants VALUES
+		('issuer', 'job', 'test-client', $1)`, credentialID); err != nil {
+		t.Fatal(err)
+	}
+	call("job", "POST", path, strings.Replace(input, credentialID, keyID, 1), 403)
+	call("alice", "POST", path, input, 403)
+	call("job", "POST", path, strings.Replace(input, "ECDSA", "RSASSA-PKCS1-v1_5", 1), 400)
+	var automatic signatureRequest
+	read(call("job", "POST", path, input, 200), &automatic)
+	if automatic.Status != "SIGNED" || signed != 2 {
+		t.Fatalf("unexpected automatic signature: %+v, signing calls: %d", automatic, signed)
+	}
+	call("job", "GET", path+"/"+automatic.ID, "", 200)
+	call("alice", "GET", path+"/"+automatic.ID, "", 404)
+	var allowed, denied, failed int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE outcome='SIGNED'),
+		count(*) FILTER (WHERE outcome='DENIED'), count(*) FILTER (WHERE outcome='FAILED')
+		FROM automatic_signing_audit WHERE subject='job' AND finished_at IS NOT NULL`).Scan(&allowed, &denied, &failed); err != nil {
+		t.Fatal(err)
+	}
+	if allowed != 1 || denied != 2 || failed != 1 {
+		t.Fatalf("unexpected audit counts: signed=%d denied=%d failed=%d", allowed, denied, failed)
+	}
+	if _, err := pool.Exec(ctx, "DELETE FROM automatic_signing_grants WHERE subject='job'"); err != nil {
+		t.Fatal(err)
+	}
+	call("job", "POST", path, input, 403)
+	if signed != 2 {
+		t.Fatal("revoked grant reached the signer")
+	}
+
 	const expiredID = "00000000000000000000000000000003"
 	if _, err := pool.Exec(ctx, `INSERT INTO signature_requests (request_id,issuer,subject,credential_id,key_id,digest,expires_at)
 		SELECT $1,issuer,subject,credential_id,key_id,digest,now()-interval '1 second'

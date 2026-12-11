@@ -11,6 +11,9 @@ SignBird is a remote signing system. These instructions apply throughout the rep
 - Each Go service is a separate module. Run Go commands from the root of the relevant module. Keep entry points under `cmd/` and application packages under `internal/`. Define explicit contracts between services.
 - `document-signing-service/` uses Java 21, Spring Boot, PostgreSQL, and DSS for queued CAdES/P7M signing. Keep document preparation and assembly there. Persist jobs in PostgreSQL and temporary files on the private volume. PAdES/PDF and qualified signature activation through a trust service provider are planned. Digest mode keeps the document on the client.
 
+- `sdk/go/` is the Go client SDK for local P7M assembly. Keep the REST transport and CMS implementation internal to the SDK. Use the shared OpenAPI contract and verify generated P7M files with an independent verifier.
+- `cli/` contains the official Go command-line application. Keep CLI flags, prompts, and filesystem handling there and use the Go SDK for signing.
+
 ## Language
 
 - Use English for source code, identifiers, comments, URLs, and all project documentation, including READMEs and agent instructions. Use English for URL paths, parameters, and fragments. Use English for all Web Portal copy, including labels, messages, and accessibility text.
@@ -28,6 +31,7 @@ SignBird is a remote signing system. These instructions apply throughout the rep
 - Verify the Keycloak access token signature, issuer, audience, and expiration. The project requires access tokens with the claim `typ=Bearer`. Derive owner identity from the verified `(iss, sub)` pair. Verify the calling service's identity on internal APIs.
 - Populate the portal’s key and digest algorithm selectors from `GET /v1/keys/capabilities`. The Key & Certificate Service publishes the profiles supported by the test backend.
 - Require a fresh TOTP code for test key creation, certificate issuance, renewal, alias updates, CSR generation, and certificate imports. Verify an imported certificate against the registered public key before creating a signing credential. Key & Certificate Service delegates verification to Signature Activation Service and shares its replay counter across mutations and signature approval. New digest signatures complete in one request using Base64 input and output. The portal accepts hexadecimal digests and converts them to Base64 before calling the API.
+- Automatic digest signing requires an explicit activation grant for the verified issuer, subject, client ID, and owned credential. Persist the audit decision before contacting the signer. Interactive signatures, document signing, and key and certificate mutations retain their existing approval requirements.
 - Check ownership for every operation that accesses a key, certificate, or credential. Return the same `404` for a missing resource and a resource owned by someone else.
 - Reserve the `pkcs12-test` backend and local CA for development and testing. Store encrypted containers in the `bytea` column `pkcs12_objects.container` and decode them in memory when needed. The filesystem is used to import legacy containers. PostgreSQL backups include the containers.
 - Use the optional `make dev-ca` and `make dev-ca-issue` targets to test CSR issuance and import against an independent development CA. Keep its keys and password in the Docker volume.

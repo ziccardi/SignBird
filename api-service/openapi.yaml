@@ -290,8 +290,15 @@ paths:
           $ref: '#/components/responses/Error'
     post:
       operationId: createDigestSignature
+      description: Requires a fresh TOTP code unless the authenticated service account has an explicit automatic signing grant for the credential.
       parameters:
-        - $ref: '#/components/parameters/TotpCodeHeader'
+        - name: X-TOTP-Code
+          in: header
+          required: false
+          description: Fresh six-digit authenticator code for interactive signing. Omit for an explicitly authorized service account.
+          schema:
+            type: string
+            pattern: '^[0-9]{6}$'
       requestBody:
         required: true
         content:
@@ -305,6 +312,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/SignedDigest'
+        '403':
+          description: Automatic signing is not authorized for this identity and credential.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
         default:
           $ref: '#/components/responses/Error'
   /v1/signatures/digest/{requestId}:
