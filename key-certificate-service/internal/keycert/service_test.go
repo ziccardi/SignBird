@@ -7,16 +7,19 @@ import (
 	"crypto/ecdsa"
 	"crypto/rand"
 	"crypto/rsa"
+	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
+	"fmt"
 	"math/big"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -243,6 +246,25 @@ func TestKeyAndCertificateLifecycle(t *testing.T) {
 	csrPath := keyPath + "/csr"
 	call("bob", "POST", csrPath, `{"commonName":"Example signer"}`, "", 404)
 	readResponse(t, call("alice", "POST", csrPath, `{"commonName":"Example signer"}`, "", 200), &csrResult)
+	legacyPEM, _ := pem.Decode([]byte(csrResult["csrPem"]))
+	if legacyPEM == nil {
+		t.Fatal("common-name-only request did not return a CSR")
+	}
+	legacyCSR, err := x509.ParseCertificateRequest(legacyPEM.Bytes)
+	if err != nil || legacyCSR.Subject.String() != "CN=Example signer" {
+		t.Fatalf("common-name-only request did not preserve the subject: %v", err)
+	}
+
+	call("alice", "POST", csrPath, `{"commonName":"Example signer","country":"ITA"}`, "", 400)
+	call("alice", "POST", csrPath, `{"commonName":"Example signer","organization":"Acme\u0000"}`, "", 400)
+	readResponse(t, call("alice", "POST", csrPath, `{
+		"commonName":"Example signer",
+		"organization":"Acme, Inc.",
+		"organizationalUnit":"Signing",
+		"country":"it",
+		"stateOrProvince":"Lombardia",
+		"locality":"Milano"
+	}`, "", 200), &csrResult)
 	csrPEM, _ := pem.Decode([]byte(csrResult["csrPem"]))
 	if csrPEM == nil || csrPEM.Type != "CERTIFICATE REQUEST" {
 		t.Fatal("missing PKCS#10 PEM")
@@ -256,6 +278,14 @@ func TestKeyAndCertificateLifecycle(t *testing.T) {
 	}
 	if csr.Subject.CommonName != "Example signer" || asPEM("PUBLIC KEY", csr.RawSubjectPublicKeyInfo) != namedKey.PublicKey {
 		t.Fatal("CSR does not match the selected key and subject")
+	}
+
+	if !slices.Equal(csr.Subject.Organization, []string{"Acme, Inc."}) ||
+		!slices.Equal(csr.Subject.OrganizationalUnit, []string{"Signing"}) ||
+		!slices.Equal(csr.Subject.Country, []string{"IT"}) ||
+		!slices.Equal(csr.Subject.Province, []string{"Lombardia"}) ||
+		!slices.Equal(csr.Subject.Locality, []string{"Milano"}) {
+		t.Fatalf("unexpected CSR subject: %s", csr.Subject)
 	}
 
 	external := makeTestCA(t)
@@ -283,6 +313,24 @@ func TestKeyAndCertificateLifecycle(t *testing.T) {
 	readResponse(t, importedResponse, &imported)
 	if imported.CertificatePEM != issuedPEM || imported.Alias != "External CA" {
 		t.Fatal("imported certificate was not preserved")
+	}
+	if imported.Subject != csr.Subject.String() || imported.Issuer != external.cert.Subject.String() || imported.SerialNumber != "2a" {
+		t.Fatal("import response does not expose the X.509 certificate details")
+	}
+	if imported.SubjectName == nil || imported.SubjectName.CommonName != csr.Subject.CommonName ||
+		imported.IssuerName == nil || imported.IssuerName.CommonName != external.cert.Subject.CommonName {
+		t.Fatal("import response does not expose the structured X.509 names")
+	}
+	if imported.CertificateFingerprint != fmt.Sprintf("%x", sha256.Sum256(issuedDER)) ||
+		imported.PublicKeyFingerprint != fmt.Sprintf("%x", sha256.Sum256(csr.RawSubjectPublicKeyInfo)) {
+		t.Fatal("import response does not expose the expected SHA-256 fingerprints")
+	}
+	var importedKey keyResponse
+	readResponse(t, call("alice", "GET", keyPath, "", "", 200), &importedKey)
+	if importedKey.Certificates == nil || !slices.ContainsFunc(*importedKey.Certificates, func(cert certificateResponse) bool {
+		return cert.CertificateID == imported.CertificateID && cert.Subject == imported.Subject && cert.Issuer == imported.Issuer && cert.SerialNumber == imported.SerialNumber
+	}) {
+		t.Fatal("key history does not expose the imported certificate details")
 	}
 	call("alice", "GET", "/internal/signing-credentials/"+imported.CredentialID, "", "", 200)
 
@@ -352,6 +400,17 @@ func readResponse(t *testing.T, response *httptest.ResponseRecorder, value any) 
 	t.Helper()
 	if err := json.NewDecoder(response.Body).Decode(value); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestCertificateNameDetailsIncludesLocation(t *testing.T) {
+	name := certificateNameFrom(pkix.Name{
+		Country: []string{"IT"}, Province: []string{"Lombardia"}, Locality: []string{"Milano"},
+	})
+	if !slices.Equal(name.Country, []string{"IT"}) ||
+		!slices.Equal(name.StateOrProvince, []string{"Lombardia"}) ||
+		!slices.Equal(name.Locality, []string{"Milano"}) {
+		t.Fatalf("unexpected certificate name details: %+v", name)
 	}
 }
 

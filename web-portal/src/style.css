@@ -80,12 +80,17 @@ dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .history p { margin-top: 8px; color: var(--muted); font-size: 13px; line-height: 1.4; }
 .history ul { list-style: none; padding: 0; }
 .certificate { margin-top: 10px; border: 1px solid var(--line); background: #f9fbf7; padding: 10px; border-radius: 7px; }
-.certificate-title, .download-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; font-size: 12px; }
-.certificate-title > svg { color: #426848; }
+.certificate-title, .certificate-link { display: flex; align-items: center; gap: 7px; font-size: 12px; }
+.certificate-link { min-width: 0; padding: 0; border: 0; background: transparent; color: var(--green); font-weight: 680; text-align: left; overflow-wrap: anywhere; }
+.certificate-link:hover { text-decoration: underline; }
+.certificate-link svg { flex-shrink: 0; }
 .tag { margin-left: auto; color: var(--muted); font-size: 11px; }
-.download-actions { margin-top: 7px; }
-.download-actions button { display: inline-flex; align-items: center; gap: 3px; padding: 4px; border: 0; background: transparent; color: var(--green); }
-.download-actions button:hover { text-decoration: underline; }
+.certificate-dialog { width: min(520px, calc(100% - 32px)); max-height: calc(100% - 32px); padding: 22px; border: 1px solid var(--line); border-radius: 12px; color: inherit; background: white; }
+.certificate-dialog::backdrop { background: #17261980; }
+.certificate-dialog section, .certificate-dialog details, .certificate-dialog form { margin-top: 18px; }
+.certificate-dialog dl { grid-template-columns: minmax(100px, 38%) minmax(0, 1fr); gap: 6px 10px; margin-top: 8px; }
+.certificate-dialog dt { margin: 0; }
+.certificate-dialog summary { cursor: pointer; }
 .issue { margin-top: 14px; width: 100%; justify-content: space-between; }
 .welcome { min-height: 100vh; padding: 32px clamp(20px, 7vw, 100px); background: var(--dark); color: #f3f8ed; }
 .welcome-card { margin: clamp(40px, 13vh, 140px) auto 0; max-width: 580px; background: #f7faf3; color: var(--dark); padding: clamp(22px, 5vw, 52px); border-radius: 17px; }
@@ -135,3 +140,6 @@ dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .authenticator-qr { display: block; max-width: 100%; height: auto; }
 
 .key-link strong, .certificate-title strong { white-space: normal; overflow-wrap: anywhere; }
+
+.csr-subject summary { cursor: pointer; }
+.csr-subject label { margin-top: 10px; }

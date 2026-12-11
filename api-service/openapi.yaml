@@ -549,6 +549,31 @@ components:
           $ref: '#/components/schemas/Alias'
         keyId:
           type: string
+    CertificateNameDetails:
+      type: object
+      properties:
+        commonName:
+          type: string
+        organization:
+          type: array
+          items:
+            type: string
+        organizationalUnit:
+          type: array
+          items:
+            type: string
+        country:
+          type: array
+          items:
+            type: string
+        stateOrProvince:
+          type: array
+          items:
+            type: string
+        locality:
+          type: array
+          items:
+            type: string
     Certificate:
       type: object
       required: [certificateId, credentialId, certificatePem, chainPem, notBefore, notAfter]
@@ -559,6 +584,25 @@ components:
           type: string
         credentialId:
           type: string
+        subject:
+          type: string
+          description: X.509 subject distinguished name
+        issuer:
+          type: string
+          description: X.509 issuer distinguished name
+        serialNumber:
+          type: string
+          description: X.509 certificate serial number in hexadecimal
+        subjectName:
+          $ref: '#/components/schemas/CertificateNameDetails'
+        issuerName:
+          $ref: '#/components/schemas/CertificateNameDetails'
+        certificateFingerprint:
+          type: string
+          description: Hexadecimal SHA-256 of the DER certificate
+        publicKeyFingerprint:
+          type: string
+          description: Hexadecimal SHA-256 of the DER SubjectPublicKeyInfo
         certificatePem:
           type: string
         chainPem:
@@ -699,6 +743,22 @@ components:
           type: string
           minLength: 1
           maxLength: 64
+        organization:
+          type: string
+          maxLength: 64
+        organizationalUnit:
+          type: string
+          maxLength: 64
+        country:
+          type: string
+          pattern: '^[A-Za-z]{2}$'
+          description: Two-letter country code, encoded in uppercase in the CSR
+        stateOrProvince:
+          type: string
+          maxLength: 128
+        locality:
+          type: string
+          maxLength: 128
     Csr:
       type: object
       required: [csrPem]

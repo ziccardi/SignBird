@@ -16,6 +16,18 @@ Open the [local portal](http://127.0.0.1:5173/) and sign in with `signbird-test`
 
 Use `make dev-logs` to follow the stack logs and `make dev-down` to stop the stack while retaining data in Docker volumes.
 
+### External CA for development
+
+Start the optional Smallstep CA with `make dev-ca`. In the portal, select a key, use **Generate CSR**, and download the request. Submit it to the CA from the repository root:
+
+```sh
+make dev-ca-issue CSR=/path/to/request.csr OUT=/path/to/output
+```
+
+Use **Import certificate** on the same key to upload `certificate.pem` and `issuer-chain.pem`. Use a fresh authenticator code for each portal operation. The imported certificate can then be selected when signing a P7M file. To verify that signature against the development CA, configure the verifier to trust the exported `root-ca.pem`.
+
+The CA uses a dedicated document-signing profile and keeps its keys, generated password, and database in the `step-ca-data` Docker volume. Its endpoint has no published host port. This private CA issues test certificates. The portal also supports its built-in test issuer.
+
 ## Components
 
 | Component | Responsibility |
