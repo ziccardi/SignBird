@@ -109,6 +109,20 @@ export function Dashboard({ service, name, logout, demo = false }: {
   demo?: boolean
 }) {
   const currentSection = () => location.hash.slice(1) || 'keys'
+  const [signingOut, setSigningOut] = useState(false)
+  const [logoutError, setLogoutError] = useState('')
+
+  async function signOut() {
+    setSigningOut(true)
+    setLogoutError('')
+    try {
+      await logout()
+    } catch (error) {
+      setLogoutError(errorMessage(error))
+      setSigningOut(false)
+    }
+  }
+
   const [section, setSection] = useState(currentSection)
   useEffect(() => {
     const navigate = () => setSection(currentSection())
@@ -314,15 +328,20 @@ export function Dashboard({ service, name, logout, demo = false }: {
         <div className="profile">
           <div className="avatar" aria-hidden="true">{name.slice(0, 2).toUpperCase()}</div>
           <span title={name}>{name}</span>
-          <button className="icon-button" aria-label={demo ? 'Exit demo' : 'Sign out'} title={demo ? 'Exit demo' : 'Sign out'} disabled={!!busy} onClick={() => void run('Signing out…', async () => { await logout() })}><LogOut size={18} /></button>
         </div>
       </aside>
       <main className="workspace" id="keys">
         <header className="topbar">
           <span>Signing Portal</span>
-          <span className="environment"><span />{demo ? 'Local demo' : 'Test environment'}</span>
+          <div className="topbar-actions">
+            <span className="environment"><span />{demo ? 'Local demo' : 'Test environment'}</span>
+            <button type="button" className="secondary" disabled={signingOut} onClick={() => void signOut()}>
+              <LogOut size={16} aria-hidden="true" /> {demo ? 'Exit demo' : 'Sign out'}
+            </button>
+          </div>
         </header>
         <div className="content">
+          {logoutError && <p className="feedback error" role="alert">{logoutError}</p>}
           {section === 'settings/tsa' && service.tsaSettings ? <TsaSettingsPanel service={service.tsaSettings} /> : section === 'timestamps' && service.documents ? <TimestampPanel timestamp={service.documents.timestamp} /> : section === 'documents' && service.documents ? <DocumentSigningPanel documents={service.documents} keys={keys} loadKey={service.detail} /> : section === 'authenticator' && service.activation ? <AuthenticatorPanel activation={service.activation} account={name} /> : section === 'signatures' && service.activation ? <SigningPanel activation={service.activation} keys={keys} capabilities={capabilities} loadKey={service.detail} /> : <>
           <section className="intro">
             <div>
