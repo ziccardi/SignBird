@@ -35,7 +35,9 @@ In development, Vite proxies `/v1` to the API Service. The Keycloak adapter uses
 
 ## Certificates issued by an external CA
 
-From **Keys and certificates**, select a key and choose **Generate CSR**. Enter the common name required by your CA and confirm with a fresh authenticator code. Download the PKCS#10 request and submit it to the CA. Then choose **Import certificate**, select the CA-issued certificate in PEM or DER format, optionally provide the PEM issuer chain, and confirm with a fresh code. The imported certificate appears under the key and supplies a signing credential.
+From **Keys and certificates**, select a key and choose **Generate CSR**. Enter the common name required by your CA. Expand **Subject details** to set the optional organization, organizational unit, country, state or province, and locality. Confirm with a fresh authenticator code. The issuing CA applies its own subject policy. Download the PKCS#10 request and submit it to the CA. Then choose **Import certificate**, select the CA-issued certificate in PEM or DER format, optionally provide the PEM issuer chain, and confirm with a fresh code. The imported certificate appears under the key and supplies a signing credential.
+
+For a local external issuer, see [External CA for development](../README.md#external-ca-for-development).
 
 ## Build and API contract
 

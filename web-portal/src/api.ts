@@ -5,6 +5,7 @@ export type Key = components['schemas']['Key']
 export type KeyCapability = components['schemas']['KeyCapability']
 export type KeyAlgorithm = components['schemas']['KeyAlgorithm']
 export type DigestInput = components['schemas']['CreateDigestSignatureRequest']
+export type CsrInput = components['schemas']['CreateCsrRequest']
 export type Certificate = components['schemas']['Certificate']
 export type P7mJob = components['schemas']['P7mJob']
 
@@ -30,7 +31,7 @@ type ImportCertificate = components['schemas']['ImportCertificateRequest']
 
 export interface KeyService {
   externalCertificates?: {
-    createCsr(keyId: string, commonName: string, code: string): Promise<string>
+    createCsr(keyId: string, subject: CsrInput, code: string): Promise<string>
     importCertificate(keyId: string, requestId: string, code: string, certificate: ImportCertificate): Promise<Certificate>
   }
   activation?: ActivationService
@@ -66,10 +67,10 @@ export function connectApi(getToken: () => Promise<string>): KeyService {
 
   return {
     externalCertificates: {
-      async createCsr(keyId, commonName, code) {
+      async createCsr(keyId, subject, code) {
         const result = read(await client.POST('/v1/keys/{keyId}/csr', {
           params: { path: { keyId }, header: { 'X-TOTP-Code': code } },
-          body: { commonName },
+          body: subject,
         }))
         return result.csrPem
       },

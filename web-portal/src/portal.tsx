@@ -1,7 +1,7 @@
 import { ArrowDownToLine, ArrowRight, BadgeCheck, ChevronRight, KeyRound, LogOut, Plus, RefreshCw, ShieldCheck, Signature } from 'lucide-react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import logo from './assets/signerbird-logo.png'
-import type { Certificate, Key, KeyAlgorithm, KeyCapability, KeyService } from './api'
+import type { Certificate, CsrInput, Key, KeyAlgorithm, KeyCapability, KeyService } from './api'
 import { AuthenticatorPanel, CodeField } from './authenticator'
 import { DocumentSigningPanel } from './documents'
 import { certificateName, date, keyName } from './labels'
@@ -31,21 +31,75 @@ function download(name: string, pem: string) {
   setTimeout(() => URL.revokeObjectURL(url), 1000)
 }
 
+const certificateDate = new Intl.DateTimeFormat('en-GB', {
+  dateStyle: 'full', timeStyle: 'medium', timeZone: 'UTC',
+})
+
+function CertificateNameFields({ title, name }: { title: string; name: Certificate['subjectName'] }) {
+  return <section>
+    <h3>{title}</h3>
+    <dl>
+      <dt>Common Name (CN)</dt><dd>{name?.commonName || 'Not present'}</dd>
+      <dt>Organization (O)</dt><dd>{name?.organization?.join(', ') || 'Not present'}</dd>
+      <dt>Organizational Unit (OU)</dt><dd>{name?.organizationalUnit?.join(', ') || 'Not present'}</dd>
+      <dt>Country (C)</dt><dd>{name?.country?.join(', ') || 'Not present'}</dd>
+      <dt>State or Province (ST)</dt><dd>{name?.stateOrProvince?.join(', ') || 'Not present'}</dd>
+      <dt>Locality (L)</dt><dd>{name?.locality?.join(', ') || 'Not present'}</dd>
+    </dl>
+  </section>
+}
+
 function CertificateEntry({ certificate, onRename, disabled }: { certificate: Certificate; onRename: () => void; disabled: boolean }) {
+  const dialog = useRef<HTMLDialogElement>(null)
+  const titleId = useId()
   const start = new Date(certificate.notBefore).getTime()
   const end = new Date(certificate.notAfter).getTime()
   const label = Date.now() >= end ? 'Expired' : Date.now() < start ? 'Not yet valid' : 'Valid'
   return (
     <li className="certificate">
-      <div className="certificate-title"><BadgeCheck size={17} aria-hidden="true" /><strong title={certificate.certificateId}>{certificateName(certificate)}</strong><span className="tag">{label}</span></div>
+      <div className="certificate-title">
+        <button type="button" className="certificate-link" aria-haspopup="dialog" onClick={() => dialog.current?.showModal()}>
+          <BadgeCheck size={17} aria-hidden="true" /> {certificateName(certificate)}
+        </button>
+        <span className="tag">{label}</span>
+      </div>
       <p>Valid from {date(certificate.notBefore)} to {date(certificate.notAfter)}</p>
       <button type="button" className="secondary file-button" disabled={disabled} onClick={onRename}>Edit alias</button>
-      {(certificate.certificatePem || certificate.chainPem) && (
-        <div className="download-actions">
-          {certificate.certificatePem && <button type="button" onClick={() => download(`${certificate.certificateId}.pem`, certificate.certificatePem)}><ArrowDownToLine size={14} /> Certificate</button>}
-          {certificate.chainPem && <button type="button" onClick={() => download(`${certificate.certificateId}-chain.pem`, certificate.chainPem)}><ArrowDownToLine size={14} /> Chain</button>}
-        </div>
-      )}
+      <dialog className="certificate-dialog" ref={dialog} aria-labelledby={titleId}>
+        <h2 id={titleId}>Certificate details</h2>
+        <CertificateNameFields title="Issued To" name={certificate.subjectName} />
+        <CertificateNameFields title="Issued By" name={certificate.issuerName} />
+        <section>
+          <h3>Validity Period (UTC)</h3>
+          <dl>
+            <dt>Issued On</dt><dd>{certificateDate.format(start)}</dd>
+            <dt>Expires On</dt><dd>{certificateDate.format(end)}</dd>
+          </dl>
+        </section>
+        <section>
+          <h3>SHA-256 Fingerprints</h3>
+          <dl>
+            <dt>Certificate</dt><dd><code>{certificate.certificateFingerprint || 'Unavailable'}</code></dd>
+            <dt>Public Key</dt><dd><code>{certificate.publicKeyFingerprint || 'Unavailable'}</code></dd>
+          </dl>
+        </section>
+        <details>
+          <summary>Details</summary>
+          <dl>
+            {certificate.alias && <><dt>Alias</dt><dd>{certificate.alias}</dd></>}
+            {certificate.subject && <><dt>Subject</dt><dd>{certificate.subject}</dd></>}
+            {certificate.issuer && <><dt>Issuer</dt><dd>{certificate.issuer}</dd></>}
+            {certificate.serialNumber && <><dt>Serial number (hex)</dt><dd><code>{certificate.serialNumber}</code></dd></>}
+            <dt>Certificate ID</dt><dd><code>{certificate.certificateId}</code></dd>
+            <dt>Status</dt><dd>{label}</dd>
+          </dl>
+        </details>
+        <form method="dialog" className="change-actions">
+          {certificate.certificatePem && <button type="button" className="primary" onClick={() => download(`${certificate.certificateId}.pem`, certificate.certificatePem)}><ArrowDownToLine size={16} /> Download certificate</button>}
+          {certificate.chainPem && <button type="button" className="secondary" onClick={() => download(`${certificate.certificateId}-chain.pem`, certificate.chainPem)}>Download issuer chain</button>}
+          <button className="secondary" autoFocus>Close</button>
+        </form>
+      </dialog>
     </li>
   )
 }
@@ -186,11 +240,20 @@ export function Dashboard({ service, name, logout, demo = false }: {
     })
   }
 
-  function createCsr(key: Key, otp: string) {
+  function createCsr(key: Key, otp: string, form: FormData) {
+    const field = (name: keyof CsrInput) => String(form.get(name) ?? '').trim() || undefined
+    const subject: CsrInput = {
+      commonName: commonName.trim(),
+      organization: field('organization'),
+      organizationalUnit: field('organizationalUnit'),
+      country: field('country'),
+      stateOrProvince: field('stateOrProvince'),
+      locality: field('locality'),
+    }
     const external = service.externalCertificates
     if (!external) return
     void run('Generating certificate request…', async () => {
-      const pem = await external.createCsr(key.keyId, commonName.trim(), otp)
+      const pem = await external.createCsr(key.keyId, subject, otp)
       setPreparedCsr({ keyId: key.keyId, pem })
       setChange(undefined)
       setNotice('Certificate request ready.')
@@ -283,7 +346,7 @@ export function Dashboard({ service, name, logout, demo = false }: {
               if (change.action === 'create') {
                 if (algorithm) createKey(code, algorithm)
               } else if (change.action === 'issue') issueCertificate(change.key, code)
-              else if (change.action === 'csr') createCsr(change.key, code)
+              else if (change.action === 'csr') createCsr(change.key, code, new FormData(event.currentTarget))
               else if (change.action === 'import') importCertificate(change.key, code)
               else if (change.action === 'rename-key' || change.action === 'rename-certificate') rename(change, code)
               setCode('')
@@ -295,11 +358,19 @@ export function Dashboard({ service, name, logout, demo = false }: {
                   {capabilities.map(({ algorithm: option }) => <option key={option}>{option}</option>)}
                 </select>
               </label>}
-              {change.action === 'csr' ? <label>Certificate common name
+              {change.action === 'csr' ? <label>Common Name (CN)
                 <input ref={aliasInput} value={commonName} onChange={event => setCommonName(event.target.value)} required maxLength={64} />
               </label> : <label>Alias (optional)
                 <input ref={aliasInput} value={alias} onChange={event => setAlias(event.target.value)} />
               </label>}
+              {change.action === 'csr' && <details className="csr-subject" key={change.key.keyId}>
+                <summary>Subject details (optional)</summary>
+                <label>Organization (O)<input name="organization" maxLength={64} /></label>
+                <label>Organizational Unit (OU)<input name="organizationalUnit" maxLength={64} /></label>
+                <label>Country (C)<input name="country" maxLength={2} pattern="[A-Za-z]{2}" title="Two-letter country code" /></label>
+                <label>State or Province (ST)<input name="stateOrProvince" maxLength={128} /></label>
+                <label>Locality (L)<input name="locality" maxLength={128} /></label>
+              </details>}
               {change.action === 'import' && <>
                 <label>CA-issued certificate (PEM or DER)
                   <input type="file" accept=".pem,.crt,.cer,.der" required onChange={event => setCertificateFile(event.target.files?.[0])} />

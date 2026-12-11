@@ -208,7 +208,7 @@ func (s *service) getKey(w http.ResponseWriter, r *http.Request) {
 			Alias: cert.Alias, CertificateID: cert.CertificateID, CredentialID: cert.CredentialID,
 			CertificatePEM: cert.CertificatePem, ChainPEM: cert.ChainPem,
 			NotBefore: cert.NotBefore.Time.UTC(), NotAfter: cert.NotAfter.Time.UTC(),
-		})
+		}.withX509Details())
 	}
 	result := keyView(key)
 	result.Certificates = &history

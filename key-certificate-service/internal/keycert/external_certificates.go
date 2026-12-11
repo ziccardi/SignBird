@@ -19,16 +19,47 @@ import (
 
 func (s *service) createCSR(w http.ResponseWriter, r *http.Request) {
 	var request struct {
-		CommonName string `json:"commonName"`
+		CommonName         string `json:"commonName"`
+		Organization       string `json:"organization"`
+		OrganizationalUnit string `json:"organizationalUnit"`
+		Country            string `json:"country"`
+		StateOrProvince    string `json:"stateOrProvince"`
+		Locality           string `json:"locality"`
 	}
-	if !decodeRequest(w, r, &request) || strings.ContainsFunc(request.CommonName, unicode.IsControl) {
-		fail(w, http.StatusBadRequest, "Expected a valid common name")
+	if !decodeRequest(w, r, &request) {
 		return
 	}
-	name := strings.TrimSpace(request.CommonName)
-	if name == "" || utf8.RuneCountInString(name) > 64 {
-		fail(w, http.StatusBadRequest, "Common name must contain between 1 and 64 characters")
+	subject := pkix.Name{CommonName: strings.TrimSpace(request.CommonName)}
+	if subject.CommonName == "" || utf8.RuneCountInString(subject.CommonName) > 64 || strings.ContainsFunc(request.CommonName, unicode.IsControl) {
+		fail(w, http.StatusBadRequest, "Common name must contain between 1 and 64 characters without control characters")
 		return
+	}
+	for _, field := range []struct {
+		name, value string
+		maxLength   int
+		destination *[]string
+	}{
+		{"Organization", request.Organization, 64, &subject.Organization},
+		{"Organizational unit", request.OrganizationalUnit, 64, &subject.OrganizationalUnit},
+		{"State or province", request.StateOrProvince, 128, &subject.Province},
+		{"Locality", request.Locality, 128, &subject.Locality},
+	} {
+		value := strings.TrimSpace(field.value)
+		if strings.ContainsFunc(field.value, unicode.IsControl) || utf8.RuneCountInString(value) > field.maxLength {
+			fail(w, http.StatusBadRequest, field.name+" contains invalid characters or exceeds the length limit")
+			return
+		}
+		if value != "" {
+			*field.destination = []string{value}
+		}
+	}
+	if request.Country != "" {
+		country := strings.ToUpper(request.Country)
+		if len(request.Country) != 2 || len(country) != 2 || country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z' {
+			fail(w, http.StatusBadRequest, "Country must be a two-letter ASCII code")
+			return
+		}
+		subject.Country = []string{country}
 	}
 	key, ok := s.ownedKey(w, r, r.PathValue("keyId"))
 	if !ok || !s.authorizeChange(w, r) {
@@ -40,7 +71,7 @@ func (s *service) createCSR(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	der, err := x509.CreateCertificateRequest(rand.Reader, &x509.CertificateRequest{
-		Subject: pkix.Name{CommonName: name},
+		Subject: subject,
 	}, privateKey)
 	if err != nil {
 		internalError(w, err)
@@ -158,7 +189,7 @@ func (s *service) importCertificate(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		cert.Alias, cert.CertificateID, cert.CredentialID = existing.Alias, existing.CertificateID, existing.CredentialID
-		reply(w, http.StatusCreated, cert)
+		reply(w, http.StatusCreated, cert.withX509Details())
 		return
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -173,5 +204,5 @@ func (s *service) importCertificate(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	reply(w, http.StatusCreated, cert)
+	reply(w, http.StatusCreated, cert.withX509Details())
 }

@@ -321,10 +321,30 @@ export interface components {
             alias?: components["schemas"]["Alias"];
             keyId: string;
         };
+        CertificateNameDetails: {
+            commonName?: string;
+            organization?: string[];
+            organizationalUnit?: string[];
+            country?: string[];
+            stateOrProvince?: string[];
+            locality?: string[];
+        };
         Certificate: {
             alias?: components["schemas"]["Alias"];
             certificateId: string;
             credentialId: string;
+            /** @description X.509 subject distinguished name */
+            subject?: string;
+            /** @description X.509 issuer distinguished name */
+            issuer?: string;
+            /** @description X.509 certificate serial number in hexadecimal */
+            serialNumber?: string;
+            subjectName?: components["schemas"]["CertificateNameDetails"];
+            issuerName?: components["schemas"]["CertificateNameDetails"];
+            /** @description Hexadecimal SHA-256 of the DER certificate */
+            certificateFingerprint?: string;
+            /** @description Hexadecimal SHA-256 of the DER SubjectPublicKeyInfo */
+            publicKeyFingerprint?: string;
             certificatePem: string;
             chainPem: string;
             /** Format: date-time */
@@ -395,6 +415,12 @@ export interface components {
         };
         CreateCsrRequest: {
             commonName: string;
+            organization?: string;
+            organizationalUnit?: string;
+            /** @description Two-letter country code, encoded in uppercase in the CSR */
+            country?: string;
+            stateOrProvince?: string;
+            locality?: string;
         };
         Csr: {
             /** @description PEM-encoded PKCS#10 certificate signing request */

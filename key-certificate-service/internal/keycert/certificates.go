@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto"
 	"crypto/rand"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/hex"
+	"encoding/pem"
 	"errors"
 	"math/big"
 	"net/http"
@@ -22,14 +25,57 @@ type testCA struct {
 	signer crypto.Signer
 }
 
+type certificateNameDetails struct {
+	Country            []string `json:"country,omitempty"`
+	StateOrProvince    []string `json:"stateOrProvince,omitempty"`
+	Locality           []string `json:"locality,omitempty"`
+	CommonName         string   `json:"commonName,omitempty"`
+	Organization       []string `json:"organization,omitempty"`
+	OrganizationalUnit []string `json:"organizationalUnit,omitempty"`
+}
+
+func certificateNameFrom(name pkix.Name) *certificateNameDetails {
+	return &certificateNameDetails{
+		CommonName: name.CommonName, Organization: name.Organization, OrganizationalUnit: name.OrganizationalUnit,
+		Country: name.Country, StateOrProvince: name.Province, Locality: name.Locality,
+	}
+}
+
 type certificateResponse struct {
-	Alias          string    `json:"alias,omitempty"`
-	CertificateID  string    `json:"certificateId"`
-	CredentialID   string    `json:"credentialId"`
-	CertificatePEM string    `json:"certificatePem"`
-	ChainPEM       string    `json:"chainPem"`
-	NotBefore      time.Time `json:"notBefore"`
-	NotAfter       time.Time `json:"notAfter"`
+	SubjectName            *certificateNameDetails `json:"subjectName,omitempty"`
+	IssuerName             *certificateNameDetails `json:"issuerName,omitempty"`
+	CertificateFingerprint string                  `json:"certificateFingerprint,omitempty"`
+	PublicKeyFingerprint   string                  `json:"publicKeyFingerprint,omitempty"`
+	Subject                string                  `json:"subject,omitempty"`
+	Issuer                 string                  `json:"issuer,omitempty"`
+	SerialNumber           string                  `json:"serialNumber,omitempty"`
+	Alias                  string                  `json:"alias,omitempty"`
+	CertificateID          string                  `json:"certificateId"`
+	CredentialID           string                  `json:"credentialId"`
+	CertificatePEM         string                  `json:"certificatePem"`
+	ChainPEM               string                  `json:"chainPem"`
+	NotBefore              time.Time               `json:"notBefore"`
+	NotAfter               time.Time               `json:"notAfter"`
+}
+
+func (c certificateResponse) withX509Details() certificateResponse {
+	block, _ := pem.Decode([]byte(c.CertificatePEM))
+	if block == nil {
+		return c
+	}
+	leaf, err := x509.ParseCertificate(block.Bytes)
+	if err == nil {
+		c.Subject = leaf.Subject.String()
+		c.Issuer = leaf.Issuer.String()
+		c.SerialNumber = leaf.SerialNumber.Text(16)
+		c.SubjectName = certificateNameFrom(leaf.Subject)
+		c.IssuerName = certificateNameFrom(leaf.Issuer)
+		certificateHash := sha256.Sum256(leaf.Raw)
+		publicKeyHash := sha256.Sum256(leaf.RawSubjectPublicKeyInfo)
+		c.CertificateFingerprint = hex.EncodeToString(certificateHash[:])
+		c.PublicKeyFingerprint = hex.EncodeToString(publicKeyHash[:])
+	}
+	return c
 }
 
 func loadCA(certPath, keyPath string) (testCA, error) {
@@ -124,7 +170,7 @@ func (s *service) issueCertificate(w http.ResponseWriter, r *http.Request) {
 			Alias: existing.Alias, CertificateID: existing.CertificateID, CredentialID: existing.CredentialID,
 			CertificatePEM: existing.CertificatePem, ChainPEM: existing.ChainPem,
 			NotBefore: existing.NotBefore.Time.UTC(), NotAfter: existing.NotAfter.Time.UTC(),
-		})
+		}.withX509Details())
 		return
 	}
 	if !errors.Is(err, pgx.ErrNoRows) {
@@ -150,7 +196,7 @@ func (s *service) issueCertificate(w http.ResponseWriter, r *http.Request) {
 		internalError(w, err)
 		return
 	}
-	reply(w, http.StatusCreated, cert)
+	reply(w, http.StatusCreated, cert.withX509Details())
 }
 
 func (s *service) loadSigningKey(ctx context.Context, queries *db.Queries, key db.Key) (crypto.Signer, error) {

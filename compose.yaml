@@ -194,7 +194,21 @@ services:
       timeout: 3s
       retries: 30
 
+  step-ca:
+    image: smallstep/step-ca:0.30.2
+    profiles: [external-ca]
+    entrypoint: ["/bin/sh", "/signbird-step-ca/start.sh"]
+    volumes:
+      - step-ca-data:/home/step
+      - ./dev/step-ca:/signbird-step-ca:ro
+    healthcheck:
+      test: ["CMD", "step", "ca", "health", "--ca-url", "https://localhost:9000", "--root", "/home/step/certs/root_ca.crt"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
 volumes:
+  step-ca-data:
   postgres-data:
   keycloak-data:
   test-ca:

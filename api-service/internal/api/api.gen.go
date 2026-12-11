@@ -78,18 +78,52 @@ type Alias = string
 // Certificate defines model for Certificate.
 type Certificate struct {
 	// Alias Optional display name. An empty string clears the alias.
-	Alias          *Alias    `json:"alias,omitempty"`
-	CertificateId  string    `json:"certificateId"`
-	CertificatePem string    `json:"certificatePem"`
-	ChainPem       string    `json:"chainPem"`
-	CredentialId   string    `json:"credentialId"`
-	NotAfter       time.Time `json:"notAfter"`
-	NotBefore      time.Time `json:"notBefore"`
+	Alias *Alias `json:"alias,omitempty"`
+
+	// CertificateFingerprint Hexadecimal SHA-256 of the DER certificate
+	CertificateFingerprint *string `json:"certificateFingerprint,omitempty"`
+	CertificateId          string  `json:"certificateId"`
+	CertificatePem         string  `json:"certificatePem"`
+	ChainPem               string  `json:"chainPem"`
+	CredentialId           string  `json:"credentialId"`
+
+	// Issuer X.509 issuer distinguished name
+	Issuer     *string                 `json:"issuer,omitempty"`
+	IssuerName *CertificateNameDetails `json:"issuerName,omitempty"`
+	NotAfter   time.Time               `json:"notAfter"`
+	NotBefore  time.Time               `json:"notBefore"`
+
+	// PublicKeyFingerprint Hexadecimal SHA-256 of the DER SubjectPublicKeyInfo
+	PublicKeyFingerprint *string `json:"publicKeyFingerprint,omitempty"`
+
+	// SerialNumber X.509 certificate serial number in hexadecimal
+	SerialNumber *string `json:"serialNumber,omitempty"`
+
+	// Subject X.509 subject distinguished name
+	Subject     *string                 `json:"subject,omitempty"`
+	SubjectName *CertificateNameDetails `json:"subjectName,omitempty"`
+}
+
+// CertificateNameDetails defines model for CertificateNameDetails.
+type CertificateNameDetails struct {
+	CommonName         *string   `json:"commonName,omitempty"`
+	Country            *[]string `json:"country,omitempty"`
+	Locality           *[]string `json:"locality,omitempty"`
+	Organization       *[]string `json:"organization,omitempty"`
+	OrganizationalUnit *[]string `json:"organizationalUnit,omitempty"`
+	StateOrProvince    *[]string `json:"stateOrProvince,omitempty"`
 }
 
 // CreateCsrRequest defines model for CreateCsrRequest.
 type CreateCsrRequest struct {
 	CommonName string `json:"commonName"`
+
+	// Country Two-letter country code, encoded in uppercase in the CSR
+	Country            *string `json:"country,omitempty"`
+	Locality           *string `json:"locality,omitempty"`
+	Organization       *string `json:"organization,omitempty"`
+	OrganizationalUnit *string `json:"organizationalUnit,omitempty"`
+	StateOrProvince    *string `json:"stateOrProvince,omitempty"`
 }
 
 // CreateDigestSignatureRequest defines model for CreateDigestSignatureRequest.
