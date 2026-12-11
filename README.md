@@ -28,6 +28,14 @@ Use **Import certificate** on the same key to upload `certificate.pem` and `issu
 
 The CA uses a dedicated document-signing profile and keeps its keys, generated password, and database in the `step-ca-data` Docker volume. Its endpoint has no published host port. This private CA issues test certificates. The portal also supports its built-in test issuer.
 
+### Development timestamp authority
+
+Run `make dev-tsa` to start SignServer Community and step-ca, provision a dedicated test TSA certificate, and verify an RFC 3161 response with OpenSSL. Run `make dev-tsa-check` to repeat the verification. The targets use Docker Compose, Bash, curl, and OpenSSL. On macOS, the verifier uses Homebrew OpenSSL 3 when the system binary is LibreSSL. Set `SIGNBIRD_TSA_OPENSSL` to use a specific executable.
+
+The host endpoint is `http://127.0.0.1:8090/signserver/tsa?workerName=SignBirdTimestamp`. Compose services can use `http://signserver-tsa:8081/signserver/tsa?workerName=SignBirdTimestamp`. The SignServer image is AMD64 and uses emulation on ARM64 hosts.
+
+The TSA certificate is valid for 24 hours by default. Run `make dev-tsa` again to provision a fresh certificate. This optional development TSA uses the local step-ca trust root. The P7M signing flow currently produces CAdES Baseline-B.
+
 ## Components
 
 | Component | Responsibility |

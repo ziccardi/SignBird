@@ -16,4 +16,9 @@ if [ ! -f "$config" ]; then
 fi
 step ca provisioner update document-signing --ca-config "$config" \
     --x509-template /signbird-step-ca/document-signing.tpl
+if ! step ca provisioner update timestamp --ca-config "$config" \
+    --x509-template /signbird-tsa/timestamp.tpl; then
+    step ca provisioner add timestamp --ca-config "$config" --type JWK --create \
+        --password-file "$password" --x509-template /signbird-tsa/timestamp.tpl
+fi
 exec step-ca "$config" --password-file "$password"
