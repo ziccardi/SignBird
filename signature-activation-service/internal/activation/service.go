@@ -26,9 +26,10 @@ var identifier = regexp.MustCompile("^[a-f0-9]{32}$")
 var sixDigits = regexp.MustCompile("^[0-9]{6}$")
 
 type service struct {
-	pool   *pgxpool.Pool
-	box    cipher.AEAD
-	signer testSigner
+	pool        *pgxpool.Pool
+	box         cipher.AEAD
+	signer      testSigner
+	provisioner *keycloakProvisioner
 }
 
 type signatureRequest struct {
@@ -62,6 +63,9 @@ func scanRequest(row scanner) (signatureRequest, error) {
 
 func (s *service) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/admin/service-accounts", s.listServiceAccounts)
+	mux.HandleFunc("POST /v1/admin/service-accounts", s.createServiceAccount)
+	mux.HandleFunc("GET /v1/signing-credentials/{credentialId}/certificate", s.getAutomaticCertificate)
 	mux.HandleFunc("GET /v1/activation/totp", s.totpStatus)
 	mux.HandleFunc("POST /v1/activation/totp", s.enroll)
 	mux.HandleFunc("POST /v1/activation/totp/confirm", s.confirm)
@@ -290,7 +294,7 @@ func (s *service) create(w http.ResponseWriter, r *http.Request) {
 		CredentialID: input.CredentialID, KeyID: credential.KeyID, Digest: input.Digest,
 		HashAlgorithm: input.HashAlgorithm, SignatureScheme: input.SignatureScheme,
 	}
-	if !s.signRequest(w, r, &item) {
+	if !s.signRequest(w, r, &item, automaticOwner{}) {
 		return
 	}
 	id := make([]byte, 16)
@@ -388,7 +392,7 @@ func (s *service) approve(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !s.signRequest(w, r, &item) {
+	if !s.signRequest(w, r, &item, automaticOwner{}) {
 		return
 	}
 	_, err = tx.Exec(ctx, "UPDATE signature_requests SET signature=$2 WHERE request_id=$1", item.ID, item.Signature)
@@ -402,10 +406,10 @@ func (s *service) approve(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, item)
 }
 
-func (s *service) signRequest(w http.ResponseWriter, r *http.Request, item *signatureRequest) bool {
+func (s *service) signRequest(w http.ResponseWriter, r *http.Request, item *signatureRequest, owner automaticOwner) bool {
 	var signed signerResponse
 	payload, _ := json.Marshal(map[string]string{"digest": item.Digest, "keyId": item.KeyID, "hashAlgorithm": item.HashAlgorithm, "signatureScheme": item.SignatureScheme})
-	if err := s.signer.call(r, http.MethodPost, item.CredentialID, payload, &signed); err != nil {
+	if err := s.signer.automatic(r, http.MethodPost, owner, item.CredentialID, payload, &signed); err != nil {
 		signerError(w, err)
 		return false
 	}
@@ -426,6 +430,8 @@ type signerResponse struct {
 	SignatureScheme string `json:"signatureScheme"`
 	KeyID           string `json:"keyId"`
 	Signature       string `json:"signature"`
+	CertificatePEM  string `json:"certificatePem"`
+	ChainPEM        string `json:"chainPem"`
 }
 
 var errCredential = errors.New("signing credential unavailable")
@@ -437,7 +443,11 @@ func (s testSigner) call(r *http.Request, method, credential string, payload []b
 }
 
 func (s testSigner) queued(r *http.Request, a actor, credential string, payload []byte, into *signerResponse) error {
-	return s.send(r, http.MethodPost, "/internal/queued-signing-credentials/"+credential, payload, into, func(req *http.Request) {
+	return s.forOwner(r, http.MethodPost, a, credential, payload, into)
+}
+
+func (s testSigner) forOwner(r *http.Request, method string, a actor, credential string, payload []byte, into *signerResponse) error {
+	return s.send(r, method, "/internal/queued-signing-credentials/"+credential, payload, into, func(req *http.Request) {
 		req.Header.Set("X-SignBird-Owner-Issuer", base64.RawURLEncoding.EncodeToString([]byte(a.issuer)))
 		req.Header.Set("X-SignBird-Owner-Subject", base64.RawURLEncoding.EncodeToString([]byte(a.subject)))
 	})
@@ -464,7 +474,7 @@ func (s testSigner) send(r *http.Request, method, path string, payload []byte, i
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("test signer returned HTTP %d", resp.StatusCode)
 	}
-	return json.NewDecoder(io.LimitReader(resp.Body, 4096)).Decode(into)
+	return json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(into)
 }
 
 func signerError(w http.ResponseWriter, err error) {

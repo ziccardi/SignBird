@@ -35,7 +35,19 @@ func (s *service) signDigest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		reply(w, http.StatusOK, map[string]string{"keyId": credential.KeyID, "signatureScheme": signingScheme(credential.Algorithm)})
+		result := map[string]string{"keyId": credential.KeyID, "signatureScheme": signingScheme(credential.Algorithm)}
+		certs, err := s.queries.ListCertificates(ctx, credential.KeyID)
+		if err != nil {
+			internalError(w, err)
+			return
+		}
+		for _, cert := range certs {
+			if cert.CredentialID == r.PathValue("credentialId") {
+				result["certificatePem"], result["chainPem"] = cert.CertificatePem, cert.ChainPem
+				break
+			}
+		}
+		reply(w, http.StatusOK, result)
 		return
 	}
 

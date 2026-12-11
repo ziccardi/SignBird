@@ -17,6 +17,8 @@ To timestamp a file without signing it, open **Timestamp** and choose **File** o
 
 **Timestamp settings** is available to users with the Keycloak realm role `signbird-admin`. A fresh development realm includes the `signbird-admin` test account with the same username and password. For an existing realm, create the realm role if needed and assign it to the intended administrators, then sign in again. The default development account `signbird-test` remains a regular user. [TSA endpoint configuration](../document-signing-service/README.md#timestamp-settings-in-the-portal)
 
+**Service accounts** is available to users with the same realm role. Follow the [local service account setup](../signature-activation-service/README.md#service-account-administration) to configure Keycloak, provision a dedicated test credential, create an account in the portal and sign from the CLI.
+
 ## Local preview
 
 From the `web-portal` directory, run the following commands with Node.js 22.12 or later.

@@ -20,6 +20,41 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/service-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List managed service accounts and available dedicated signing credentials */
+        get: operations["listServiceAccounts"];
+        put?: never;
+        /** Create a service account with one dedicated signing credential */
+        post: operations["createServiceAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/signing-credentials/{credentialId}/certificate": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Read the public certificate for an explicitly authorized automatic signing credential */
+        get: operations["getSigningCredentialCertificate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/keys": {
         parameters: {
             query?: never;
@@ -328,6 +363,33 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        DedicatedSigningCredential: {
+            credentialId: string;
+            keyId: string;
+            label: string;
+        };
+        ManagedServiceAccount: {
+            clientId: string;
+            credential: components["schemas"]["DedicatedSigningCredential"];
+        };
+        ServiceAccountInventory: {
+            accounts: components["schemas"]["ManagedServiceAccount"][];
+            availableCredentials: components["schemas"]["DedicatedSigningCredential"][];
+        };
+        CreateServiceAccountRequest: {
+            clientId: string;
+            credentialId: string;
+        };
+        CreatedServiceAccount: {
+            account: components["schemas"]["ManagedServiceAccount"];
+            clientSecret: string;
+        };
+        SigningCredentialCertificate: {
+            credentialId: string;
+            keyId: string;
+            certificatePem: string;
+            chainPem: string;
+        };
         KeyCapability: {
             algorithm: components["schemas"]["KeyAlgorithm"];
             signatureScheme: components["schemas"]["SignatureScheme"];
@@ -540,6 +602,75 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    listServiceAccounts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Service account management data */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ServiceAccountInventory"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createServiceAccount: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateServiceAccountRequest"];
+            };
+        };
+        responses: {
+            /** @description Created. The client secret is returned only in this response. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CreatedServiceAccount"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    getSigningCredentialCertificate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                credentialId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Public certificate and chain */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SigningCredentialCertificate"];
+                };
+            };
+            default: components["responses"]["Error"];
         };
     };
     listKeys: {

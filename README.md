@@ -52,6 +52,8 @@ The public contract is in [OpenAPI](api-service/openapi.yaml).
 
 The [Go signing SDK](sdk/go/README.md) creates an attached P7M on the client using the SignBird digest-signing API. Build the [SignBird CLI](cli/README.md) with `make -C cli build` to try it against the development stack.
 
+To test unattended signing with a managed service account, follow the [local setup guide](signature-activation-service/README.md#service-account-administration).
+
 ## Contributing and security
 
 See [CONTRIBUTING.md](CONTRIBUTING.md) for development checks and pull request conventions. Report security issues using [SECURITY.md](SECURITY.md).

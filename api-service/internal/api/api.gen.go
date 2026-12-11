@@ -161,10 +161,29 @@ type CreateKeyRequest struct {
 // CreateKeyRequestKeystoreId defines model for CreateKeyRequest.KeystoreId.
 type CreateKeyRequestKeystoreId string
 
+// CreateServiceAccountRequest defines model for CreateServiceAccountRequest.
+type CreateServiceAccountRequest struct {
+	ClientId     string `json:"clientId"`
+	CredentialId string `json:"credentialId"`
+}
+
+// CreatedServiceAccount defines model for CreatedServiceAccount.
+type CreatedServiceAccount struct {
+	Account      ManagedServiceAccount `json:"account"`
+	ClientSecret string                `json:"clientSecret"`
+}
+
 // Csr defines model for Csr.
 type Csr struct {
 	// CsrPem PEM-encoded PKCS#10 certificate signing request
 	CsrPem string `json:"csrPem"`
+}
+
+// DedicatedSigningCredential defines model for DedicatedSigningCredential.
+type DedicatedSigningCredential struct {
+	CredentialId string `json:"credentialId"`
+	KeyId        string `json:"keyId"`
+	Label        string `json:"label"`
 }
 
 // DigestCapability defines model for DigestCapability.
@@ -231,6 +250,12 @@ type KeyCapability struct {
 	SignatureScheme SignatureScheme    `json:"signatureScheme"`
 }
 
+// ManagedServiceAccount defines model for ManagedServiceAccount.
+type ManagedServiceAccount struct {
+	ClientId   string                     `json:"clientId"`
+	Credential DedicatedSigningCredential `json:"credential"`
+}
+
 // P7mJob defines model for P7mJob.
 type P7mJob struct {
 	// ContentTimestamp Whether the job also requests a timestamp over the original file
@@ -253,6 +278,12 @@ type P7mJobStatus string
 
 // P7mSignatureProfile CADES_BES uses CAdES Baseline-B. CADES_T adds an RFC 3161 signature timestamp.
 type P7mSignatureProfile string
+
+// ServiceAccountInventory defines model for ServiceAccountInventory.
+type ServiceAccountInventory struct {
+	Accounts             []ManagedServiceAccount      `json:"accounts"`
+	AvailableCredentials []DedicatedSigningCredential `json:"availableCredentials"`
+}
 
 // SignatureRequest defines model for SignatureRequest.
 type SignatureRequest struct {
@@ -292,6 +323,14 @@ type SignedDigest struct {
 
 // SignedDigestStatus defines model for SignedDigest.Status.
 type SignedDigestStatus string
+
+// SigningCredentialCertificate defines model for SigningCredentialCertificate.
+type SigningCredentialCertificate struct {
+	CertificatePem string `json:"certificatePem"`
+	ChainPem       string `json:"chainPem"`
+	CredentialId   string `json:"credentialId"`
+	KeyId          string `json:"keyId"`
+}
 
 // TotpCode defines model for TotpCode.
 type TotpCode struct {
@@ -405,6 +444,9 @@ type UploadP7mMultipartBody struct {
 // ConfirmTotpEnrollmentJSONRequestBody defines body for ConfirmTotpEnrollment for application/json ContentType.
 type ConfirmTotpEnrollmentJSONRequestBody = TotpCode
 
+// CreateServiceAccountJSONRequestBody defines body for CreateServiceAccount for application/json ContentType.
+type CreateServiceAccountJSONRequestBody = CreateServiceAccountRequest
+
 // IssueCertificateJSONRequestBody defines body for IssueCertificate for application/json ContentType.
 type IssueCertificateJSONRequestBody = IssueCertificateRequest
 
@@ -455,6 +497,12 @@ type ServerInterface interface {
 
 	// (POST /v1/activation/totp/confirm)
 	ConfirmTotpEnrollment(w http.ResponseWriter, r *http.Request)
+	// List managed service accounts and available dedicated signing credentials
+	// (GET /v1/admin/service-accounts)
+	ListServiceAccounts(w http.ResponseWriter, r *http.Request)
+	// Create a service account with one dedicated signing credential
+	// (POST /v1/admin/service-accounts)
+	CreateServiceAccount(w http.ResponseWriter, r *http.Request)
 
 	// (POST /v1/certificates)
 	IssueCertificate(w http.ResponseWriter, r *http.Request, params IssueCertificateParams)
@@ -515,6 +563,9 @@ type ServerInterface interface {
 
 	// (GET /v1/signatures/p7m/{jobId}/download)
 	DownloadP7m(w http.ResponseWriter, r *http.Request, jobId DocumentJobId)
+	// Read the public certificate for an explicitly authorized automatic signing credential
+	// (GET /v1/signing-credentials/{credentialId}/certificate)
+	GetSigningCredentialCertificate(w http.ResponseWriter, r *http.Request, credentialId string)
 	// Obtain an RFC 3161 timestamp token for a file digest
 	// (POST /v1/timestamps/digest)
 	CreateDigestTimestamp(w http.ResponseWriter, r *http.Request)
@@ -594,6 +645,46 @@ func (siw *ServerInterfaceWrapper) ConfirmTotpEnrollment(w http.ResponseWriter, 
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ConfirmTotpEnrollment(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListServiceAccounts operation middleware
+func (siw *ServerInterfaceWrapper) ListServiceAccounts(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListServiceAccounts(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CreateServiceAccount operation middleware
+func (siw *ServerInterfaceWrapper) CreateServiceAccount(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateServiceAccount(w, r)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1377,6 +1468,37 @@ func (siw *ServerInterfaceWrapper) DownloadP7m(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// GetSigningCredentialCertificate operation middleware
+func (siw *ServerInterfaceWrapper) GetSigningCredentialCertificate(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "credentialId" -------------
+	var credentialId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "credentialId", r.PathValue("credentialId"), &credentialId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "credentialId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetSigningCredentialCertificate(w, r, credentialId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // CreateDigestTimestamp operation middleware
 func (siw *ServerInterfaceWrapper) CreateDigestTimestamp(w http.ResponseWriter, r *http.Request) {
 
@@ -1521,6 +1643,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("GET "+options.BaseURL+"/v1/activation/totp", wrapper.GetTotpStatus)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/activation/totp", wrapper.StartTotpEnrollment)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/activation/totp/confirm", wrapper.ConfirmTotpEnrollment)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/admin/service-accounts", wrapper.ListServiceAccounts)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/admin/service-accounts", wrapper.CreateServiceAccount)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/certificates", wrapper.IssueCertificate)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/keys", wrapper.ListKeys)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/keys", wrapper.CreateKey)
@@ -1541,6 +1665,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/p7m/{jobId}", wrapper.GetP7m)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/signatures/p7m/{jobId}/approve", wrapper.ApproveP7m)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/p7m/{jobId}/download", wrapper.DownloadP7m)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/signing-credentials/{credentialId}/certificate", wrapper.GetSigningCredentialCertificate)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/timestamps/digest", wrapper.CreateDigestTimestamp)
 
 	return m

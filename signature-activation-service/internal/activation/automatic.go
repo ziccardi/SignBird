@@ -4,9 +4,12 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"log"
 	"net/http"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 func (s *service) createAutomatic(w http.ResponseWriter, r *http.Request, item signatureRequest) {
@@ -16,15 +19,19 @@ func (s *service) createAutomatic(w http.ResponseWriter, r *http.Request, item s
 	rand.Read(id)
 	item.ID = hex.EncodeToString(id)
 	var outcome string
-	// Persist the authorization decision before contacting the signer.
-	err := s.pool.QueryRow(ctx, `INSERT INTO automatic_signing_audit
-		(request_id, issuer, subject, client_id, credential_id, outcome, finished_at)
-		SELECT $1, $2, $3, $4, $5, decision, CASE WHEN decision = 'DENIED' THEN now() END
-		FROM (SELECT CASE WHEN EXISTS (
-			SELECT FROM automatic_signing_grants
-			WHERE issuer=$2 AND subject=$3 AND client_id=$4 AND credential_id=$5
-		) THEN 'STARTED' ELSE 'DENIED' END AS decision) AS grant_decision
-		RETURNING outcome`, item.ID, a.issuer, a.subject, a.clientID, item.CredentialID).Scan(&outcome)
+	var owner automaticOwner
+	// Persist the decision and snapshot the authorized owner before contacting the signer.
+	err := s.pool.QueryRow(ctx, `WITH grant_details AS (`+automaticGrant+`), audited AS (
+		INSERT INTO automatic_signing_audit
+			(request_id, issuer, subject, client_id, credential_id, outcome, finished_at)
+		SELECT $5, $1, $2, $3, $4,
+			CASE WHEN EXISTS (SELECT FROM grant_details) THEN 'STARTED' ELSE 'DENIED' END,
+			CASE WHEN NOT EXISTS (SELECT FROM grant_details) THEN now() END
+		RETURNING outcome
+	)
+	SELECT outcome, coalesce(owner_issuer,''), coalesce(owner_subject,''), coalesce(key_id,'')
+	FROM audited LEFT JOIN grant_details ON true`, a.issuer, a.subject, a.clientID, item.CredentialID, item.ID).
+		Scan(&outcome, &owner.issuer, &owner.subject, &owner.keyID)
 	if err != nil {
 		unexpected(w, err)
 		return
@@ -48,8 +55,12 @@ func (s *service) createAutomatic(w http.ResponseWriter, r *http.Request, item s
 	}()
 
 	var credential signerResponse
-	if err := s.signer.call(r, http.MethodGet, item.CredentialID, nil, &credential); err != nil {
+	if err := s.signer.automatic(r, http.MethodGet, owner, item.CredentialID, nil, &credential); err != nil {
 		signerError(w, err)
+		return
+	}
+	if owner.keyID != "" && credential.KeyID != owner.keyID {
+		fail(w, http.StatusNotFound, "Signing credential unavailable")
 		return
 	}
 	if credential.SignatureScheme != item.SignatureScheme {
@@ -57,7 +68,7 @@ func (s *service) createAutomatic(w http.ResponseWriter, r *http.Request, item s
 		return
 	}
 	item.KeyID = credential.KeyID
-	if !s.signRequest(w, r, &item) {
+	if !s.signRequest(w, r, &item, owner) {
 		return
 	}
 	// The successful audit and signature history belong to the same transaction.
@@ -75,4 +86,53 @@ func (s *service) createAutomatic(w http.ResponseWriter, r *http.Request, item s
 	}
 	outcome = "SIGNED"
 	reply(w, http.StatusOK, item)
+}
+
+type automaticOwner struct {
+	issuer, subject, keyID string
+}
+
+const automaticGrant = `SELECT d.owner_issuer, d.owner_subject, d.key_id
+	FROM automatic_signing_grants g
+	LEFT JOIN managed_service_accounts a USING (issuer, subject, client_id, credential_id)
+	LEFT JOIN dedicated_signing_credentials d ON d.credential_id=a.credential_id
+	WHERE g.issuer=$1 AND g.subject=$2 AND g.client_id=$3 AND g.credential_id=$4`
+
+func (s testSigner) automatic(r *http.Request, method string, owner automaticOwner, credential string, payload []byte, into *signerResponse) error {
+	if owner.keyID != "" {
+		return s.forOwner(r, method, actor{issuer: owner.issuer, subject: owner.subject}, credential, payload, into)
+	}
+	return s.call(r, method, credential, payload, into)
+}
+
+func (s *service) getAutomaticCertificate(w http.ResponseWriter, r *http.Request) {
+	a, id := currentActor(r), r.PathValue("credentialId")
+	if !identifier.MatchString(id) {
+		fail(w, http.StatusNotFound, "Signing credential unavailable")
+		return
+	}
+	var owner automaticOwner
+	err := s.pool.QueryRow(r.Context(), `SELECT coalesce(owner_issuer,''), coalesce(owner_subject,''), coalesce(key_id,'')
+		FROM (`+automaticGrant+`) AS grant_details`, a.issuer, a.subject, a.clientID, id).
+		Scan(&owner.issuer, &owner.subject, &owner.keyID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		fail(w, http.StatusNotFound, "Signing credential unavailable")
+		return
+	}
+	if err != nil {
+		unexpected(w, err)
+		return
+	}
+	var credential signerResponse
+	if err := s.signer.automatic(r, http.MethodGet, owner, id, nil, &credential); err != nil {
+		signerError(w, err)
+		return
+	}
+	if credential.CertificatePEM == "" || (owner.keyID != "" && credential.KeyID != owner.keyID) {
+		fail(w, http.StatusNotFound, "Signing credential unavailable")
+		return
+	}
+	reply(w, http.StatusOK, map[string]string{
+		"credentialId": id, "keyId": credential.KeyID, "certificatePem": credential.CertificatePEM, "chainPem": credential.ChainPEM,
+	})
 }
