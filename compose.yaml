@@ -196,16 +196,38 @@ services:
 
   step-ca:
     image: smallstep/step-ca:0.30.2
-    profiles: [external-ca]
+    profiles: [external-ca, timestamp]
     entrypoint: ["/bin/sh", "/signbird-step-ca/start.sh"]
     volumes:
       - step-ca-data:/home/step
       - ./dev/step-ca:/signbird-step-ca:ro
+      - ./dev/tsa:/signbird-tsa:ro
     healthcheck:
       test: ["CMD", "step", "ca", "health", "--ca-url", "https://localhost:9000", "--root", "/home/step/certs/root_ca.crt"]
       interval: 2s
       timeout: 3s
       retries: 30
+
+  signserver-tsa:
+    image: keyfactor/signserver-ce:7.7.1
+    platform: linux/amd64
+    profiles: [timestamp]
+    depends_on:
+      step-ca:
+        condition: service_healthy
+    environment:
+      PROXY_HTTP_BIND: 0.0.0.0
+      ALLOW_ANY: "false"
+    volumes:
+      - ./dev/tsa:/signbird-tsa:ro
+    ports:
+      - "127.0.0.1:8090:8081"
+    healthcheck:
+      # Start provisioning even when an existing worker's certificate has expired.
+      test: ["CMD", "curl", "--fail", "--silent", "http://127.0.0.1:8081/signserver/"]
+      interval: 3s
+      timeout: 3s
+      retries: 60
 
 volumes:
   step-ca-data:
