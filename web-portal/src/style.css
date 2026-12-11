@@ -120,6 +120,8 @@ dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .signing-column, .signing-form, .signature-list { display: grid; gap: 12px; }
 .signing-form label, .signature-result { display: grid; gap: 5px; color: var(--muted); font-size: 14px; }
 .signing-form input, .signing-form select, .signature-result textarea { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #cbd9ca; border-radius: 7px; background: #fff; color: #19241f; font: inherit; }
+.signing-form .content-timestamp-option { display: flex; align-items: center; gap: 8px; }
+.content-timestamp-option input[type="checkbox"] { width: auto; }
 .signing-form button { justify-self: start; }
 .break-value { overflow-wrap: anywhere; }
 .signature-list { list-style: none; padding: 0; }

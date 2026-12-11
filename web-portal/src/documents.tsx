@@ -2,7 +2,8 @@ import { ArrowDownToLine, RefreshCw } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import { certificateOption, keyOption } from './labels'
 import { CodeField } from './authenticator'
-import type { Certificate, DocumentService, Key, P7mJob } from './api'
+import { downloadBlob } from './download'
+import type { Certificate, DocumentService, Key, P7mJob, P7mSignatureProfile } from './api'
 
 const statuses: Record<P7mJob['status'], string> = {
   QUEUED: 'Queued',
@@ -23,6 +24,8 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
   const [key, setKey] = useState('')
   const [credential, setCredential] = useState('')
   const [certificates, setCertificates] = useState<Certificate[]>([])
+  const [profile, setProfile] = useState<P7mSignatureProfile>('CADES_BES')
+  const [contentTimestamp, setContentTimestamp] = useState(false)
   const [file, setFile] = useState<File>()
   const [code, setCode] = useState('')
   const [busy, setBusy] = useState(false)
@@ -83,7 +86,7 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
             if (!file || !credential) return
             void run(async () => {
               if (file.size > 10 * 1024 * 1024 || file.size === 0) throw new Error('Upload a non-empty file up to 10 MB.')
-              show(await documents.upload(key, credential, file))
+              show(await documents.upload(key, credential, file, profile, profile === 'CADES_T' && contentTimestamp))
               setFile(undefined)
               if (fileInput.current) fileInput.current.value = ''
             })
@@ -113,6 +116,19 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
                 {certificates.map(cert => <option key={cert.credentialId} value={cert.credentialId}>{certificateOption(cert)}</option>)}
               </select>
             </label>
+            <label>Signature profile
+              <select value={profile} disabled={busy} onChange={event => {
+                setProfile(event.target.value === 'CADES_T' ? 'CADES_T' : 'CADES_BES')
+              }}>
+                <option value="CADES_BES">CAdES-BES</option>
+                <option value="CADES_T">CAdES-T (with timestamp)</option>
+              </select>
+            </label>
+            {profile === 'CADES_T' && <label className="content-timestamp-option">
+              <input type="checkbox" checked={contentTimestamp} disabled={busy}
+                onChange={event => setContentTimestamp(event.target.checked)} />
+              Also timestamp the original file
+            </label>}
             <button className="primary" disabled={busy || !credential || !file}>Queue file</button>
           </form>
         </section>
@@ -131,6 +147,8 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
             <div><dt>File</dt><dd>{job.filename}</dd></div>
             <div><dt>Key</dt><dd><code>{job.keyId}</code></dd></div>
             <div><dt>Credential</dt><dd><code>{job.credentialId}</code></dd></div>
+            <div><dt>Signature profile</dt><dd>{job.signatureProfile === 'CADES_T' ? 'CAdES-T' : 'CAdES-BES'}</dd></div>
+            {job.signatureProfile === 'CADES_T' && <div><dt>Original file timestamp</dt><dd>{job.contentTimestamp ? 'Requested' : 'Not requested'}</dd></div>}
             <div><dt>Algorithm</dt><dd>{job.signatureScheme} · SHA-256</dd></div>
             <div><dt>Status</dt><dd role="status">{statuses[job.status]}</dd></div>
             <div><dt>Expires</dt><dd>{new Date(job.expiresAt).toLocaleString('en-GB')}</dd></div>
@@ -146,12 +164,7 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
             <p>For first-time use, <a href="#authenticator">set up your authenticator</a>.</p>
           </form>}
           {job.status === 'READY' && <button className="primary" disabled={busy} onClick={() => void run(async () => {
-            const url = URL.createObjectURL(await documents.download(job.jobId))
-            const link = document.createElement('a')
-            link.href = url
-            link.download = job.filename + '.p7m'
-            link.click()
-            setTimeout(() => URL.revokeObjectURL(url), 1000)
+            downloadBlob(job.filename + '.p7m', await documents.download(job.jobId))
           })}><ArrowDownToLine size={16} /> Download P7M</button>}
         </> : <p>Select an operation.</p>}
       </section>

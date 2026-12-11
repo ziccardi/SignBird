@@ -54,7 +54,7 @@ async function start() {
         auth.clearToken()
       }
       throw new Error('Your session expired. Reload the page and sign in again.')
-    })
+    }, auth.hasRealmRole('signbird-admin'))
     const name = auth.idTokenParsed?.preferred_username ?? auth.idTokenParsed?.name ?? 'User'
     root.render(<Dashboard service={service} name={name} logout={() => auth.logout({ redirectUri })} />)
   } catch {

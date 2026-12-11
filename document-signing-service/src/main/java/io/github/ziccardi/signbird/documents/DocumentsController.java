@@ -22,13 +22,19 @@ import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 final class DocumentsController {
+    record UpdateTsaSettings(String url) {}
     record Approval(String code) {}
+    record DigestTimestamp(String digest, String hashAlgorithm) {}
     private final Jobs jobs;
+    private final TsaSettings tsaSettings;
+    private final DigestTimestamps timestamps;
     private final byte[] gatewayToken;
 
-    DocumentsController(Jobs jobs, @Value("${SIGNBIRD_DOCUMENT_GATEWAY_TOKEN}") String gatewayToken) {
+    DocumentsController(Jobs jobs, DigestTimestamps timestamps, TsaSettings tsaSettings, @Value("${SIGNBIRD_DOCUMENT_GATEWAY_TOKEN}") String gatewayToken) {
         if (gatewayToken.length() < 32) throw new IllegalArgumentException("Document gateway token is too short");
         this.jobs = jobs;
+        this.tsaSettings = tsaSettings;
+        this.timestamps = timestamps;
         this.gatewayToken = gatewayToken.getBytes(StandardCharsets.UTF_8);
     }
 
@@ -36,14 +42,43 @@ final class DocumentsController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     void health() {}
 
+    @GetMapping("/v1/settings/tsa")
+    ResponseEntity<TsaSettings.View> getTsaSettings(HttpServletRequest request) {
+        requireAdministrator(request);
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(tsaSettings.view());
+    }
+
+    @PutMapping(path = "/v1/settings/tsa", consumes = MediaType.APPLICATION_JSON_VALUE)
+    ResponseEntity<TsaSettings.View> updateTsaSettings(HttpServletRequest request, @RequestBody UpdateTsaSettings input) {
+        requireAdministrator(request);
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store").body(tsaSettings.update(input.url()));
+    }
+
+    private void requireAdministrator(HttpServletRequest request) {
+        owner(request);
+        if (!"true".equals(request.getHeader("X-SignBird-Tsa-Admin"))) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "Administrator role required");
+        }
+    }
+
+    @PostMapping(path = "/v1/timestamps/digest", consumes = MediaType.APPLICATION_JSON_VALUE,
+            produces = "application/pkcs7-mime")
+    ResponseEntity<byte[]> timestampDigest(HttpServletRequest request, @RequestBody DigestTimestamp input) {
+        var token = timestamps.create(owner(request), input.digest(), input.hashAlgorithm());
+        return ResponseEntity.ok().header(HttpHeaders.CACHE_CONTROL, "no-store")
+                .contentType(MediaType.parseMediaType("application/pkcs7-mime")).body(token);
+    }
+
     @PostMapping(path="/v1/signatures/p7m", consumes=MediaType.MULTIPART_FORM_DATA_VALUE)
     @ResponseStatus(HttpStatus.ACCEPTED)
     Jobs.View upload(HttpServletRequest request, @RequestParam String keyId, @RequestParam String credentialId,
+                     @RequestParam(defaultValue = "CADES_BES") Cades.Profile signatureProfile,
+                     @RequestParam(defaultValue = "false") boolean contentTimestamp,
                      @RequestParam MultipartFile file) throws IOException {
         if (!keyId.matches("[a-f0-9]{32}") || !credentialId.matches("[a-f0-9]{32}")) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid key or credential identifier");
         }
-        return jobs.upload(owner(request), request.getHeader(HttpHeaders.AUTHORIZATION), keyId, credentialId, file);
+        return jobs.upload(owner(request), request.getHeader(HttpHeaders.AUTHORIZATION), keyId, credentialId, signatureProfile, contentTimestamp, file);
     }
 
     @GetMapping("/v1/signatures/p7m")

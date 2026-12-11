@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -79,11 +80,18 @@ func authenticate(verifier *oidc.IDTokenVerifier, next http.Handler) http.Handle
 			token, err := verifier.Verify(r.Context(), parts[1])
 			if err == nil && token.Subject != "" {
 				var claims struct {
-					Type string `json:"typ"`
+					Type        string `json:"typ"`
+					RealmAccess struct {
+						Roles []string `json:"roles"`
+					} `json:"realm_access"`
 				}
 				if token.Claims(&claims) == nil && claims.Type == "Bearer" {
 					r.Header.Set("X-SignBird-Owner-Issuer", base64.RawURLEncoding.EncodeToString([]byte(token.Issuer)))
 					r.Header.Set("X-SignBird-Owner-Subject", base64.RawURLEncoding.EncodeToString([]byte(token.Subject)))
+					r.Header.Del("X-SignBird-Tsa-Admin")
+					if slices.Contains(claims.RealmAccess.Roles, "signbird-admin") {
+						r.Header.Set("X-SignBird-Tsa-Admin", "true")
+					}
 					next.ServeHTTP(w, r)
 					return
 				}

@@ -5,13 +5,16 @@ export type Key = components['schemas']['Key']
 export type KeyCapability = components['schemas']['KeyCapability']
 export type KeyAlgorithm = components['schemas']['KeyAlgorithm']
 export type DigestInput = components['schemas']['CreateDigestSignatureRequest']
+export type TimestampInput = components['schemas']['CreateDigestTimestampRequest']
 export type CsrInput = components['schemas']['CreateCsrRequest']
 export type Certificate = components['schemas']['Certificate']
+export type P7mSignatureProfile = components['schemas']['P7mSignatureProfile']
 export type P7mJob = components['schemas']['P7mJob']
 
 export interface DocumentService {
+  timestamp(input: TimestampInput): Promise<Blob>
   list(): Promise<P7mJob[]>
-  upload(keyId: string, credentialId: string, file: File): Promise<P7mJob>
+  upload(keyId: string, credentialId: string, file: File, signatureProfile: P7mSignatureProfile, contentTimestamp: boolean): Promise<P7mJob>
   approve(jobId: string, code: string): Promise<P7mJob>
   download(jobId: string): Promise<Blob>
 }
@@ -29,7 +32,15 @@ export interface ActivationService {
 
 type ImportCertificate = components['schemas']['ImportCertificateRequest']
 
+export type TsaSettings = components['schemas']['TsaSettings']
+
+export interface TsaSettingsService {
+  get(): Promise<TsaSettings>
+  update(url: string): Promise<TsaSettings>
+}
+
 export interface KeyService {
+  tsaSettings?: TsaSettingsService
   externalCertificates?: {
     createCsr(keyId: string, subject: CsrInput, code: string): Promise<string>
     importCertificate(keyId: string, requestId: string, code: string, certificate: ImportCertificate): Promise<Certificate>
@@ -56,7 +67,7 @@ function read<T>(result: { data?: T; error?: { message: string }; response: Resp
   throw new Error(result.error?.message || `Operation failed (HTTP ${result.response.status}).`)
 }
 
-export function connectApi(getToken: () => Promise<string>): KeyService {
+export function connectApi(getToken: () => Promise<string>, isAdministrator = false): KeyService {
   const client = createClient<paths>({ redirect: 'error' })
   client.use({
     async onRequest({ request }) {
@@ -66,6 +77,14 @@ export function connectApi(getToken: () => Promise<string>): KeyService {
   })
 
   return {
+    tsaSettings: isAdministrator ? {
+      async get() {
+        return read(await client.GET('/v1/settings/tsa'))
+      },
+      async update(url) {
+        return read(await client.PUT('/v1/settings/tsa', { body: { url } }))
+      },
+    } : undefined,
     externalCertificates: {
       async createCsr(keyId, subject, code) {
         const result = read(await client.POST('/v1/keys/{keyId}/csr', {
@@ -82,16 +101,24 @@ export function connectApi(getToken: () => Promise<string>): KeyService {
       },
     },
     documents: {
+      async timestamp(input) {
+        return read(await client.POST('/v1/timestamps/digest', {
+          body: input,
+          parseAs: 'blob',
+        }))
+      },
       async list() {
         return read(await client.GET('/v1/signatures/p7m'))
       },
-      async upload(keyId, credentialId, file) {
+      async upload(keyId, credentialId, file, signatureProfile, contentTimestamp) {
         return read(await client.POST('/v1/signatures/p7m', {
-          body: { keyId, credentialId, file: file.name },
+          body: { keyId, credentialId, file: file.name, signatureProfile, contentTimestamp },
           bodySerializer(body) {
             const form = new FormData()
             form.append('keyId', body.keyId)
             form.append('credentialId', body.credentialId)
+            form.append('signatureProfile', signatureProfile)
+            form.append('contentTimestamp', String(contentTimestamp))
             form.append('file', file)
             return form
           },

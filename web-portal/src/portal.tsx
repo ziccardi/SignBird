@@ -1,9 +1,12 @@
-import { ArrowDownToLine, ArrowRight, BadgeCheck, ChevronRight, KeyRound, LogOut, Plus, RefreshCw, ShieldCheck, Signature } from 'lucide-react'
+import { ArrowDownToLine, ArrowRight, BadgeCheck, ChevronRight, Clock, KeyRound, LogOut, Plus, RefreshCw, Settings, ShieldCheck, Signature } from 'lucide-react'
 import { useEffect, useId, useRef, useState } from 'react'
 import logo from './assets/signerbird-logo.png'
 import type { Certificate, CsrInput, Key, KeyAlgorithm, KeyCapability, KeyService } from './api'
 import { AuthenticatorPanel, CodeField } from './authenticator'
 import { DocumentSigningPanel } from './documents'
+import { downloadBlob } from './download'
+import { TsaSettingsPanel } from './tsa-settings'
+import { TimestampPanel } from './timestamps'
 import { certificateName, date, keyName } from './labels'
 import { SigningPanel } from './signing'
 
@@ -23,12 +26,7 @@ export function Brand() {
 }
 
 function download(name: string, pem: string) {
-  const url = URL.createObjectURL(new Blob([pem], { type: 'application/x-pem-file' }))
-  const link = document.createElement('a')
-  link.href = url
-  link.download = name
-  link.click()
-  setTimeout(() => URL.revokeObjectURL(url), 1000)
+  downloadBlob(name, new Blob([pem], { type: 'application/x-pem-file' }))
 }
 
 const certificateDate = new Intl.DateTimeFormat('en-GB', {
@@ -309,6 +307,8 @@ export function Dashboard({ service, name, logout, demo = false }: {
           <a className={section === 'keys' ? 'nav-current' : 'nav-link'} href="#keys" aria-current={section === 'keys' ? 'page' : undefined}><KeyRound size={19} /> Keys and certificates <ChevronRight size={16} /></a>
           {service.activation && <a className={section === 'signatures' ? 'nav-current' : 'nav-link'} href="#signatures" aria-current={section === 'signatures' ? 'page' : undefined}><Signature size={19} /> Sign digest <ChevronRight size={16} /></a>}
           {service.documents && <a className={section === 'documents' ? 'nav-current' : 'nav-link'} href="#documents" aria-current={section === 'documents' ? 'page' : undefined}><Signature size={19} /> P7M signing <ChevronRight size={16} /></a>}
+          {service.documents && <a className={section === 'timestamps' ? 'nav-current' : 'nav-link'} href="#timestamps" aria-current={section === 'timestamps' ? 'page' : undefined}><Clock size={19} /> Timestamp <ChevronRight size={16} /></a>}
+          {service.tsaSettings && <a className={section === 'settings/tsa' ? 'nav-current' : 'nav-link'} href="#settings/tsa" aria-current={section === 'settings/tsa' ? 'page' : undefined}><Settings size={19} /> Timestamp settings <ChevronRight size={16} /></a>}
           {service.activation && <a className={section === 'authenticator' ? 'nav-current' : 'nav-link'} href="#authenticator" aria-current={section === 'authenticator' ? 'page' : undefined}><ShieldCheck size={19} /> Authenticator <ChevronRight size={16} /></a>}
         </nav>
         <div className="profile">
@@ -323,7 +323,7 @@ export function Dashboard({ service, name, logout, demo = false }: {
           <span className="environment"><span />{demo ? 'Local demo' : 'Test environment'}</span>
         </header>
         <div className="content">
-          {section === 'documents' && service.documents ? <DocumentSigningPanel documents={service.documents} keys={keys} loadKey={service.detail} /> : section === 'authenticator' && service.activation ? <AuthenticatorPanel activation={service.activation} account={name} /> : section === 'signatures' && service.activation ? <SigningPanel activation={service.activation} keys={keys} capabilities={capabilities} loadKey={service.detail} /> : <>
+          {section === 'settings/tsa' && service.tsaSettings ? <TsaSettingsPanel service={service.tsaSettings} /> : section === 'timestamps' && service.documents ? <TimestampPanel timestamp={service.documents.timestamp} /> : section === 'documents' && service.documents ? <DocumentSigningPanel documents={service.documents} keys={keys} loadKey={service.detail} /> : section === 'authenticator' && service.activation ? <AuthenticatorPanel activation={service.activation} account={name} /> : section === 'signatures' && service.activation ? <SigningPanel activation={service.activation} keys={keys} capabilities={capabilities} loadKey={service.detail} /> : <>
           <section className="intro">
             <div>
               <h1>Keys and certificates</h1>

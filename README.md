@@ -34,7 +34,7 @@ Run `make dev-tsa` to start SignServer Community and step-ca, provision a dedica
 
 The host endpoint is `http://127.0.0.1:8090/signserver/tsa?workerName=SignBirdTimestamp`. Compose services can use `http://signserver-tsa:8081/signserver/tsa?workerName=SignBirdTimestamp`. The SignServer image is AMD64 and uses emulation on ARM64 hosts.
 
-The TSA certificate is valid for 24 hours by default. Run `make dev-tsa` again to provision a fresh certificate. This optional development TSA uses the local step-ca trust root. The P7M signing flow currently produces CAdES Baseline-B.
+The TSA certificate is valid for 24 hours by default. Run `make dev-tsa` again to provision a fresh certificate. This optional development TSA uses the local step-ca trust root. To enable CAdES-T signing, configure the [Document Signing Service timestamp authority](document-signing-service/README.md#timestamp-authority).
 
 ## Components
 
