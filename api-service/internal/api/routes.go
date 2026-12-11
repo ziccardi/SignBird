@@ -170,3 +170,15 @@ func (s *apiService) CreateKeyCsr(w http.ResponseWriter, r *http.Request, _ stri
 func (s *apiService) ImportKeyCertificate(w http.ResponseWriter, r *http.Request, _ string, _ ImportKeyCertificateParams) {
 	s.upstream.ServeHTTP(w, r)
 }
+
+func (s *apiService) ListServiceAccounts(w http.ResponseWriter, r *http.Request) {
+	s.forwardActivation(w, r)
+}
+
+func (s *apiService) CreateServiceAccount(w http.ResponseWriter, r *http.Request) {
+	s.forwardActivation(w, r)
+}
+
+func (s *apiService) GetSigningCredentialCertificate(w http.ResponseWriter, r *http.Request, _ string) {
+	s.forwardActivation(w, r)
+}

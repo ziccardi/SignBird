@@ -74,6 +74,10 @@ func TestApprovalLifecycle(t *testing.T) {
 	signed := 0
 	s := service{pool: pool, box: box, signer: testSigner{client: &http.Client{
 		Transport: signerTransport(func(r *http.Request) (*http.Response, error) {
+			if strings.HasPrefix(r.URL.Path, "/internal/queued-signing-credentials/") &&
+				(r.Header.Get("X-SignBird-Owner-Subject") != "dmF1bHQ" || r.Header.Get("X-SignBird-Owner-Issuer") != "aXNzdWVy") {
+				t.Fatal("delegated signer did not receive the registered owner")
+			}
 			if r.Method == http.MethodPost {
 				var payload map[string]string
 				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
@@ -85,17 +89,18 @@ func TestApprovalLifecycle(t *testing.T) {
 				signed++
 			}
 			return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(
-				`{"keyId":"` + keyID + `","signature":"c2lnbmF0dXJl","signatureScheme":"ECDSA"}`))}, nil
+				`{"keyId":"` + keyID + `","signature":"c2lnbmF0dXJl","signatureScheme":"ECDSA","certificatePem":"test certificate","chainPem":"test chain"}`))}, nil
 		}),
 	}}}
 	handler := s.routes()
+	tokenIssuer := "issuer"
 	call := func(subject, method, path, body string, status int, codes ...string) *httptest.ResponseRecorder {
 		t.Helper()
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
 		for _, code := range codes {
 			r.Header.Add("X-TOTP-Code", code)
 		}
-		r = r.WithContext(context.WithValue(ctx, actorKey{}, actor{issuer: "issuer", subject: subject, clientID: "test-client"}))
+		r = r.WithContext(context.WithValue(ctx, actorKey{}, actor{issuer: tokenIssuer, subject: subject, clientID: "test-client", admin: subject == "admin"}))
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, r)
 		if w.Code != status {
@@ -192,6 +197,64 @@ func TestApprovalLifecycle(t *testing.T) {
 	if signed != 2 {
 		t.Fatal("revoked grant reached the signer")
 	}
+
+	const accountsPath = "/v1/admin/service-accounts"
+	const certificatePath = "/v1/signing-credentials/" + credentialID + "/certificate"
+	payload := `{"clientId":"test-client","credentialId":"` + credentialID + `"}`
+	call("job", "GET", accountsPath, "", 403)
+	call("job", "POST", accountsPath, payload, 403)
+	call("job", "GET", certificatePath, "", 404)
+
+	var provisionedID string
+	keycloak := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Path == "/realms/test/protocol/openid-connect/token":
+			reply(w, 200, map[string]string{"access_token": "provisioning-token"})
+		case r.Method == http.MethodPost && r.URL.Path == "/admin/realms/test/clients":
+			var client struct {
+				ID     string
+				Secret string
+			}
+			if json.NewDecoder(r.Body).Decode(&client) != nil || client.ID == "" || client.Secret == "" {
+				t.Error("invalid client creation request")
+			}
+			provisionedID = client.ID
+			w.WriteHeader(http.StatusCreated)
+		case r.URL.Path == "/admin/realms/test/clients/"+provisionedID+"/service-account-user":
+			reply(w, 200, map[string]string{"id": "job"})
+		default:
+			t.Errorf("unexpected Keycloak request %s %s", r.Method, r.URL.Path)
+			w.WriteHeader(http.StatusNotFound)
+		}
+	}))
+	defer keycloak.Close()
+	s.provisioner, err = newKeycloakProvisioner(keycloak.URL+"/realms/test", "signbird-api", "provisioner", "test-secret")
+	if err != nil {
+		t.Fatal(err)
+	}
+	call("admin", "POST", accountsPath, payload, 404)
+	if _, err := pool.Exec(ctx, `INSERT INTO dedicated_signing_credentials
+		(credential_id,key_id,label,owner_issuer,owner_subject) VALUES ($1,$2,'Log signing','issuer','vault')`, credentialID, keyID); err != nil {
+		t.Fatal(err)
+	}
+	creation := call("admin", "POST", accountsPath, payload, 201)
+	var created struct{ ClientSecret string }
+	read(creation, &created)
+	if created.ClientSecret == "" || creation.Header().Get("Cache-Control") != "no-store" {
+		t.Fatal("expected a one-time client secret response")
+	}
+	call("admin", "POST", accountsPath, payload, 409)
+	if strings.Contains(call("admin", "GET", accountsPath, "", 200).Body.String(), created.ClientSecret) {
+		t.Fatal("account listing exposed a client secret")
+	}
+
+	tokenIssuer = s.provisioner.issuer
+	call("job", "GET", certificatePath, "", 200)
+	call("job", "POST", path, input, 200)
+	if signed != 3 {
+		t.Fatal("expected one delegated signature")
+	}
+	tokenIssuer = "issuer"
 
 	const expiredID = "00000000000000000000000000000003"
 	if _, err := pool.Exec(ctx, `INSERT INTO signature_requests (request_id,issuer,subject,credential_id,key_id,digest,expires_at)

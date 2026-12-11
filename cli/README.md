@@ -41,6 +41,8 @@ SignBird is licensed under [Apache License 2.0](../LICENSE).
 
 Use a dedicated confidential Keycloak client with **Service accounts roles** enabled, browser and password flows disabled, and the same API audience mapper described above. Provision a signing credential owned by the service account and have an activation operator grant automatic signing for that specific credential. See the [activation service setup](../signature-activation-service/README.md#automatic-digest-signing).
 
+Administrators can also [create a managed service account in the portal](../signature-activation-service/README.md#service-account-administration). Use the client ID and secret shown at creation and the dedicated key and credential IDs in the account list.
+
 Inject the client secret into `SIGNBIRD_CLIENT_SECRET` from the job's secret store, then run:
 
 ```sh

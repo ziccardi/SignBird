@@ -63,3 +63,22 @@ CREATE TABLE IF NOT EXISTS automatic_signing_audit (
     finished_at timestamptz,
     outcome text NOT NULL CHECK (outcome IN ('STARTED', 'SIGNED', 'FAILED', 'DENIED'))
 );
+
+CREATE TABLE IF NOT EXISTS dedicated_signing_credentials (
+    credential_id text PRIMARY KEY CHECK (credential_id ~ '^[a-f0-9]{32}$'),
+    key_id text NOT NULL CHECK (key_id ~ '^[a-f0-9]{32}$'),
+    label text NOT NULL CHECK (btrim(label) <> ''),
+    owner_issuer text NOT NULL,
+    owner_subject text NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS managed_service_accounts (
+    client_id text PRIMARY KEY,
+    keycloak_id text NOT NULL UNIQUE,
+    issuer text NOT NULL,
+    subject text NOT NULL,
+    credential_id text NOT NULL UNIQUE REFERENCES dedicated_signing_credentials (credential_id),
+    created_by_issuer text NOT NULL,
+    created_by_subject text NOT NULL,
+    created_at timestamptz NOT NULL DEFAULT now()
+);

@@ -12,6 +12,56 @@ paths:
       responses:
         '204':
           description: Service is running
+  /v1/admin/service-accounts:
+    get:
+      operationId: listServiceAccounts
+      summary: List managed service accounts and available dedicated signing credentials
+      responses:
+        '200':
+          description: Service account management data
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceAccountInventory'
+        default:
+          $ref: '#/components/responses/Error'
+    post:
+      operationId: createServiceAccount
+      summary: Create a service account with one dedicated signing credential
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CreateServiceAccountRequest'
+      responses:
+        '201':
+          description: Created. The client secret is returned only in this response.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CreatedServiceAccount'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/signing-credentials/{credentialId}/certificate:
+    get:
+      operationId: getSigningCredentialCertificate
+      summary: Read the public certificate for an explicitly authorized automatic signing credential
+      parameters:
+        - name: credentialId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: Public certificate and chain
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SigningCredentialCertificate'
+        default:
+          $ref: '#/components/responses/Error'
   /v1/keys:
     post:
       operationId: createKey
@@ -574,6 +624,68 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    DedicatedSigningCredential:
+      type: object
+      required: [credentialId, keyId, label]
+      properties:
+        credentialId:
+          type: string
+        keyId:
+          type: string
+        label:
+          type: string
+    ManagedServiceAccount:
+      type: object
+      required: [clientId, credential]
+      properties:
+        clientId:
+          type: string
+        credential:
+          $ref: '#/components/schemas/DedicatedSigningCredential'
+    ServiceAccountInventory:
+      type: object
+      required: [accounts, availableCredentials]
+      properties:
+        accounts:
+          type: array
+          items:
+            $ref: '#/components/schemas/ManagedServiceAccount'
+        availableCredentials:
+          type: array
+          items:
+            $ref: '#/components/schemas/DedicatedSigningCredential'
+    CreateServiceAccountRequest:
+      type: object
+      additionalProperties: false
+      required: [clientId, credentialId]
+      properties:
+        clientId:
+          type: string
+          pattern: '^[a-z][a-z0-9-]{2,62}$'
+        credentialId:
+          type: string
+          pattern: '^[a-f0-9]{32}$'
+    CreatedServiceAccount:
+      type: object
+      required: [account, clientSecret]
+      properties:
+        account:
+          $ref: '#/components/schemas/ManagedServiceAccount'
+        clientSecret:
+          type: string
+    SigningCredentialCertificate:
+      type: object
+      required: [credentialId, keyId, certificatePem, chainPem]
+      properties:
+        credentialId:
+          type: string
+        keyId:
+          type: string
+        certificatePem:
+          type: string
+        chainPem:
+          type: string
+
     KeyCapability:
       type: object
       required: [algorithm, signatureScheme, hashAlgorithms]

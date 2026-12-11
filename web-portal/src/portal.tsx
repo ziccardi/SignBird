@@ -5,6 +5,7 @@ import type { Certificate, CsrInput, Key, KeyAlgorithm, KeyCapability, KeyServic
 import { AuthenticatorPanel, CodeField } from './authenticator'
 import { DocumentSigningPanel } from './documents'
 import { downloadBlob } from './download'
+import { ServiceAccountsPanel } from './service-accounts'
 import { TsaSettingsPanel } from './tsa-settings'
 import { TimestampPanel } from './timestamps'
 import { certificateName, date, keyName } from './labels'
@@ -322,6 +323,7 @@ export function Dashboard({ service, name, logout, demo = false }: {
           {service.activation && <a className={section === 'signatures' ? 'nav-current' : 'nav-link'} href="#signatures" aria-current={section === 'signatures' ? 'page' : undefined}><Signature size={19} /> Sign digest <ChevronRight size={16} /></a>}
           {service.documents && <a className={section === 'documents' ? 'nav-current' : 'nav-link'} href="#documents" aria-current={section === 'documents' ? 'page' : undefined}><Signature size={19} /> P7M signing <ChevronRight size={16} /></a>}
           {service.documents && <a className={section === 'timestamps' ? 'nav-current' : 'nav-link'} href="#timestamps" aria-current={section === 'timestamps' ? 'page' : undefined}><Clock size={19} /> Timestamp <ChevronRight size={16} /></a>}
+          {service.serviceAccounts && <a className={section === 'settings/service-accounts' ? 'nav-current' : 'nav-link'} href="#settings/service-accounts" aria-current={section === 'settings/service-accounts' ? 'page' : undefined}><ShieldCheck size={19} /> Service accounts <ChevronRight size={16} /></a>}
           {service.tsaSettings && <a className={section === 'settings/tsa' ? 'nav-current' : 'nav-link'} href="#settings/tsa" aria-current={section === 'settings/tsa' ? 'page' : undefined}><Settings size={19} /> Timestamp settings <ChevronRight size={16} /></a>}
           {service.activation && <a className={section === 'authenticator' ? 'nav-current' : 'nav-link'} href="#authenticator" aria-current={section === 'authenticator' ? 'page' : undefined}><ShieldCheck size={19} /> Authenticator <ChevronRight size={16} /></a>}
         </nav>
@@ -342,7 +344,7 @@ export function Dashboard({ service, name, logout, demo = false }: {
         </header>
         <div className="content">
           {logoutError && <p className="feedback error" role="alert">{logoutError}</p>}
-          {section === 'settings/tsa' && service.tsaSettings ? <TsaSettingsPanel service={service.tsaSettings} /> : section === 'timestamps' && service.documents ? <TimestampPanel timestamp={service.documents.timestamp} /> : section === 'documents' && service.documents ? <DocumentSigningPanel documents={service.documents} keys={keys} loadKey={service.detail} /> : section === 'authenticator' && service.activation ? <AuthenticatorPanel activation={service.activation} account={name} /> : section === 'signatures' && service.activation ? <SigningPanel activation={service.activation} keys={keys} capabilities={capabilities} loadKey={service.detail} /> : <>
+          {section === 'settings/service-accounts' && service.serviceAccounts ? <ServiceAccountsPanel service={service.serviceAccounts} /> : section === 'settings/tsa' && service.tsaSettings ? <TsaSettingsPanel service={service.tsaSettings} /> : section === 'timestamps' && service.documents ? <TimestampPanel timestamp={service.documents.timestamp} /> : section === 'documents' && service.documents ? <DocumentSigningPanel documents={service.documents} keys={keys} loadKey={service.detail} /> : section === 'authenticator' && service.activation ? <AuthenticatorPanel activation={service.activation} account={name} /> : section === 'signatures' && service.activation ? <SigningPanel activation={service.activation} keys={keys} capabilities={capabilities} loadKey={service.detail} /> : <>
           <section className="intro">
             <div>
               <h1>Keys and certificates</h1>

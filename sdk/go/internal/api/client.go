@@ -60,6 +60,20 @@ func (c *Client) Certificate(ctx context.Context, keyID, credentialID string) (C
 	return Certificate{}, errors.New("credential not found on the selected key")
 }
 
+func (c *Client) AutomaticCertificate(ctx context.Context, keyID, credentialID string) (Certificate, error) {
+	var result struct {
+		Certificate
+		KeyID string `json:"keyId"`
+	}
+	if err := c.call(ctx, http.MethodGet, c.baseURL.JoinPath("v1", "signing-credentials", credentialID, "certificate"), "", nil, &result); err != nil {
+		return Certificate{}, err
+	}
+	if result.KeyID != keyID || result.CredentialID != credentialID {
+		return Certificate{}, errors.New("credential not found on the selected key")
+	}
+	return result.Certificate, nil
+}
+
 func (c *Client) Sign(ctx context.Context, credentialID, scheme, otp string, digest []byte) ([]byte, error) {
 	request := struct {
 		CredentialID string `json:"credentialId"`

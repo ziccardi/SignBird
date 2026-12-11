@@ -36,7 +36,11 @@ func (c *Client) SignP7M(ctx context.Context, dst io.Writer, src io.Reader, opti
 	if (options.OTP != nil) == options.Automatic {
 		return errors.New("provide either an OTP callback or automatic signing")
 	}
-	certificate, err := c.api.Certificate(ctx, options.KeyID, options.CredentialID)
+	getCertificate := c.api.Certificate
+	if options.Automatic {
+		getCertificate = c.api.AutomaticCertificate
+	}
+	certificate, err := getCertificate(ctx, options.KeyID, options.CredentialID)
 	if err != nil {
 		return fmt.Errorf("get signing credential: %w", err)
 	}

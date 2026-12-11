@@ -39,8 +39,14 @@ export interface TsaSettingsService {
   update(url: string): Promise<TsaSettings>
 }
 
+export interface ServiceAccountsService {
+  list(): Promise<components['schemas']['ServiceAccountInventory']>
+  create(input: components['schemas']['CreateServiceAccountRequest']): Promise<components['schemas']['CreatedServiceAccount']>
+}
+
 export interface KeyService {
   tsaSettings?: TsaSettingsService
+  serviceAccounts?: ServiceAccountsService
   externalCertificates?: {
     createCsr(keyId: string, subject: CsrInput, code: string): Promise<string>
     importCertificate(keyId: string, requestId: string, code: string, certificate: ImportCertificate): Promise<Certificate>
@@ -77,6 +83,14 @@ export function connectApi(getToken: () => Promise<string>, isAdministrator = fa
   })
 
   return {
+    serviceAccounts: isAdministrator ? {
+      async list() {
+        return read(await client.GET('/v1/admin/service-accounts', { cache: 'no-store' }))
+      },
+      async create(input) {
+        return read(await client.POST('/v1/admin/service-accounts', { body: input, cache: 'no-store' }))
+      },
+    } : undefined,
     tsaSettings: isAdministrator ? {
       async get() {
         return read(await client.GET('/v1/settings/tsa'))

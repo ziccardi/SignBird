@@ -95,6 +95,8 @@ services:
     environment:
       <<: *service-env
       SIGNBIRD_DOCUMENT_SERVICE_TOKEN: signbird-local-document-activation-0001
+      SIGNBIRD_PROVISIONER_CLIENT_ID: ${SIGNBIRD_PROVISIONER_CLIENT_ID:-}
+      SIGNBIRD_PROVISIONER_CLIENT_SECRET: ${SIGNBIRD_PROVISIONER_CLIENT_SECRET:-}
       SIGNBIRD_ACTIVATION_DATABASE_URL: postgres://signbird:signbird-dev@postgres:5432/signbird?sslmode=disable
       SIGNBIRD_ACTIVATION_API_TOKEN: signbird-local-only-activation-api-0001
       SIGNBIRD_ACTIVATION_SIGNER_TOKEN: signbird-local-only-activation-signer-0001

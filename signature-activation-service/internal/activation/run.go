@@ -11,6 +11,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,7 @@ var schema string
 
 type actor struct {
 	issuer, subject, clientID string
+	admin                     bool
 }
 
 type actorKey struct{}
@@ -67,6 +69,12 @@ func Run() {
 			return http.ErrUseLastResponse
 		}},
 	}}
+	provisioner, err := newKeycloakProvisioner(os.Getenv("SIGNBIRD_OIDC_ISSUER"), os.Getenv("SIGNBIRD_OIDC_AUDIENCE"),
+		os.Getenv("SIGNBIRD_PROVISIONER_CLIENT_ID"), os.Getenv("SIGNBIRD_PROVISIONER_CLIENT_SECRET"))
+	if err != nil {
+		log.Fatal(err)
+	}
+	s.provisioner = provisioner
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusNoContent)
@@ -106,13 +114,16 @@ func authenticate(secret string, verifier *oidc.IDTokenVerifier, next http.Handl
 			token, err := verifier.Verify(r.Context(), parts[1])
 			if err == nil && token.Subject != "" {
 				var claims struct {
-					Type     string `json:"typ"`
-					ClientID string `json:"azp"`
+					Type        string `json:"typ"`
+					ClientID    string `json:"azp"`
+					RealmAccess struct {
+						Roles []string `json:"roles"`
+					} `json:"realm_access"`
 				}
 				if token.Claims(&claims) == nil && claims.Type == "Bearer" {
 					ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 					defer cancel()
-					next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, actorKey{}, actor{issuer: token.Issuer, subject: token.Subject, clientID: claims.ClientID})))
+					next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, actorKey{}, actor{issuer: token.Issuer, subject: token.Subject, clientID: claims.ClientID, admin: slices.Contains(claims.RealmAccess.Roles, "signbird-admin")})))
 					return
 				}
 			}
