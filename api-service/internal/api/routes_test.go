@@ -44,25 +44,22 @@ func TestMissingToken(t *testing.T) {
 	}
 }
 
-func TestSynchronousDigestRouteForwardsTOTP(t *testing.T) {
-	service := &apiService{activation: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("X-TOTP-Code") != "012345" {
-			t.Fatal("TOTP code was not forwarded")
+func TestSynchronousDigestRouteForwardsOptionalTOTP(t *testing.T) {
+	for _, code := range []string{"", "012345"} {
+		service := &apiService{activation: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("X-TOTP-Code") != code {
+				t.Fatal("TOTP header was changed")
+			}
+			w.WriteHeader(http.StatusOK)
+		})}
+		request := httptest.NewRequest(http.MethodPost, "/v1/signatures/digest", nil)
+		if code != "" {
+			request.Header.Set("X-TOTP-Code", code)
 		}
-		w.WriteHeader(http.StatusOK)
-	})}
-	handler := Handler(service)
-	request := httptest.NewRequest(http.MethodPost, "/v1/signatures/digest", nil)
-	response := httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusBadRequest {
-		t.Fatalf("got %d without TOTP, want 400", response.Code)
-	}
-
-	request.Header.Set("X-TOTP-Code", "012345")
-	response = httptest.NewRecorder()
-	handler.ServeHTTP(response, request)
-	if response.Code != http.StatusOK {
-		t.Fatalf("got %d, want 200", response.Code)
+		response := httptest.NewRecorder()
+		Handler(service).ServeHTTP(response, request)
+		if response.Code != http.StatusOK {
+			t.Fatalf("got %d, want 200", response.Code)
+		}
 	}
 }

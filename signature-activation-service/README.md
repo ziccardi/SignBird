@@ -45,3 +45,27 @@ Run `make check` to verify this module. Set `SIGNBIRD_TEST_DATABASE_URL` to a Po
 ## License
 
 SignBird source code is licensed under [Apache License 2.0](../LICENSE).
+
+## Automatic digest signing
+
+An activation operator can authorize a dedicated Keycloak service account for one owned signing credential. Use a confidential client with service accounts enabled, Standard flow and Direct access grants disabled, and the API audience mapped into its access tokens. The grant matches the verified token's `iss`, `sub`, and `azp`, plus the exact credential ID. The signing backend still enforces credential ownership and usability.
+
+Provision the dedicated key and certificate under the service account identity. The existing key and certificate management APIs require TOTP for provisioning, so an operator can use the existing enrollment and approval flow with the service account's token during setup. Runtime signing uses the grant below and does not need the enrollment seed. There is no public grant-management API. Apply grants through an activation database administrator.
+
+Example SQL with synthetic identifiers:
+
+```sql
+INSERT INTO automatic_signing_grants (issuer, subject, client_id, credential_id)
+VALUES ('https://auth.example.com/realms/signbird', 'service-account-subject',
+        'bank-log-signer', '0123456789abcdef0123456789abcdef');
+
+DELETE FROM automatic_signing_grants
+WHERE issuer = 'https://auth.example.com/realms/signbird'
+  AND subject = 'service-account-subject'
+  AND client_id = 'bank-log-signer'
+  AND credential_id = '0123456789abcdef0123456789abcdef';
+```
+
+Omit `X-TOTP-Code` on `POST /v1/signatures/digest` to request automatic signing. A missing grant returns HTTP 403. Revocation prevents new attempts from being admitted. Requests already admitted can finish. Document signing and operations on keys and certificates continue to use their existing approval flows.
+
+The `automatic_signing_audit` table records the verified identity, credential, request ID, timestamps, and outcome. The service records the attempt before invoking the signer and commits a successful outcome together with the signature history. A `STARTED` row can remain after a process interruption and represents an attempt with an unknown final outcome. Review those rows along with signer logs when investigating an interruption.

@@ -75,11 +75,15 @@ jobs:
           go-version-file: api-service/go.mod
           cache-dependency-path: |
             api-service/go.sum
+            sdk/go/go.sum
+            cli/go.sum
             key-certificate-service/go.sum
             signature-activation-service/go.sum
       - name: Check Go services
         run: |
           make -C api-service check
+          make -C sdk/go check
+          make -C cli check
           make -C key-certificate-service check
           make -C signature-activation-service check
       - name: Run PostgreSQL integration tests

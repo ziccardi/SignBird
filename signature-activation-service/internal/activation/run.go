@@ -23,7 +23,7 @@ import (
 var schema string
 
 type actor struct {
-	issuer, subject string
+	issuer, subject, clientID string
 }
 
 type actorKey struct{}
@@ -106,12 +106,13 @@ func authenticate(secret string, verifier *oidc.IDTokenVerifier, next http.Handl
 			token, err := verifier.Verify(r.Context(), parts[1])
 			if err == nil && token.Subject != "" {
 				var claims struct {
-					Type string `json:"typ"`
+					Type     string `json:"typ"`
+					ClientID string `json:"azp"`
 				}
 				if token.Claims(&claims) == nil && claims.Type == "Bearer" {
 					ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 					defer cancel()
-					next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, actorKey{}, actor{token.Issuer, token.Subject})))
+					next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, actorKey{}, actor{issuer: token.Issuer, subject: token.Subject, clientID: claims.ClientID})))
 					return
 				}
 			}

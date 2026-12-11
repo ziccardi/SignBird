@@ -6,6 +6,8 @@ export CSR OUT
 
 check:
 	$(MAKE) -C api-service check
+	$(MAKE) -C sdk/go check
+	$(MAKE) -C cli check
 	$(MAKE) -C key-certificate-service check
 	$(MAKE) -C signature-activation-service check
 	$(MAKE) -C document-signing-service check

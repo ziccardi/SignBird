@@ -386,8 +386,8 @@ type CreateKeyCsrParams struct {
 
 // CreateDigestSignatureParams defines parameters for CreateDigestSignature.
 type CreateDigestSignatureParams struct {
-	// XTOTPCode Fresh six-digit authenticator code for this change
-	XTOTPCode TotpCodeHeader `json:"X-TOTP-Code"`
+	// XTOTPCode Fresh six-digit authenticator code for interactive signing. Omit for an explicitly authorized service account.
+	XTOTPCode *string `json:"X-TOTP-Code,omitempty"`
 }
 
 // UploadP7mMultipartBody defines parameters for UploadP7m.
@@ -1152,27 +1152,23 @@ func (siw *ServerInterfaceWrapper) CreateDigestSignature(w http.ResponseWriter, 
 
 	headers := r.Header
 
-	// ------------- Required header parameter "X-TOTP-Code" -------------
+	// ------------- Optional header parameter "X-TOTP-Code" -------------
 	if valueList, found := headers[http.CanonicalHeaderKey("X-TOTP-Code")]; found {
-		var XTOTPCode TotpCodeHeader
+		var XTOTPCode string
 		n := len(valueList)
 		if n != 1 {
 			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-TOTP-Code", Count: n})
 			return
 		}
 
-		err = runtime.BindStyledParameterWithOptions("simple", "X-TOTP-Code", valueList[0], &XTOTPCode, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: true})
+		err = runtime.BindStyledParameterWithOptions("simple", "X-TOTP-Code", valueList[0], &XTOTPCode, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
 		if err != nil {
 			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-TOTP-Code", Err: err})
 			return
 		}
 
-		params.XTOTPCode = XTOTPCode
+		params.XTOTPCode = &XTOTPCode
 
-	} else {
-		err := fmt.Errorf("Header parameter X-TOTP-Code is required, but not found")
-		siw.ErrorHandlerFunc(w, r, &RequiredHeaderError{ParamName: "X-TOTP-Code", Err: err})
-		return
 	}
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
