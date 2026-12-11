@@ -1,16 +1,9 @@
+import { digestToBase64 } from './digest'
 import { RefreshCw } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { certificateOption, keyOption } from './labels'
 import { CodeField } from './authenticator'
 import type { ActivationService, Certificate, Key, KeyCapability, DigestInput, SignatureRequest } from './api'
-
-function digestToBase64(hex: string, digestBytes: number) {
-  if (hex.length !== digestBytes * 2 || !/^[a-f0-9]+$/i.test(hex)) {
-    throw new Error(`Enter a ${digestBytes * 2}-character hexadecimal digest.`)
-  }
-  const pairs = hex.match(/../g)!
-  return btoa(String.fromCharCode(...pairs.map(pair => Number.parseInt(pair, 16))))
-}
 
 function digestToHex(base64: string) {
   return Array.from(atob(base64), byte => byte.charCodeAt(0).toString(16).padStart(2, '0')).join('')

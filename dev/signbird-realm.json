@@ -2,6 +2,7 @@
   "realm": "signbird",
   "enabled": true,
   "registrationAllowed": false,
+  "roles": { "realm": [{ "name": "signbird-admin" }] },
   "clients": [
     {
       "clientId": "signbird-web",
@@ -28,6 +29,16 @@
     }
   ],
   "users": [
+    {
+      "username": "signbird-admin",
+      "enabled": true,
+      "firstName": "SignBird",
+      "lastName": "Administrator",
+      "email": "signbird-admin@example.test",
+      "emailVerified": true,
+      "realmRoles": ["signbird-admin"],
+      "credentials": [{ "type": "password", "value": "signbird-admin", "temporary": false }]
+    },
     {
       "username": "signbird-test",
       "enabled": true,

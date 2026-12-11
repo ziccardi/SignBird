@@ -28,9 +28,9 @@ svg { flex-shrink: 0; }
 .nav-current svg:last-child { margin-left: auto; color: #a7b7a7; }
 .profile { margin-top: auto; padding: 17px 2px 0; border-top: 1px solid #37453d; display: flex; align-items: center; gap: 10px; font-size: 14px; }
 .profile > span { min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
-.profile .icon-button { margin-left: auto; color: #d9e5d9; }
 .avatar { flex-shrink: 0; width: 34px; height: 34px; display: grid; place-items: center; background: #364b3b; color: #dfefd8; border-radius: 50%; font-weight: 700; }
 .topbar { min-height: 74px; background: #fff; border-bottom: 1px solid var(--line); padding: 0 clamp(20px, 4vw, 54px); display: flex; justify-content: space-between; align-items: center; gap: 12px; color: var(--muted); font-size: 14px; font-weight: 600; }
+.topbar-actions { display: flex; align-items: center; gap: 8px; }
 .environment, .status { display: inline-flex; gap: 7px; align-items: center; white-space: nowrap; border-radius: 99px; padding: 5px 9px; color: #2d5739; background: #e9f2e4; font-size: 12px; font-weight: 650; }
 .environment > span, .status > span { width: 6px; height: 6px; border-radius: 50%; background: #467b50; }
 .content { max-width: 1450px; margin: 0 auto; padding: 42px clamp(20px, 4vw, 54px) 60px; }
@@ -106,7 +106,7 @@ dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
   .sidebar nav { display: none; }
   .profile { padding: 0; border: 0; margin: 0; }
   .profile > span { display: none; }
-  .topbar { min-height: 51px; }
+  .topbar { min-height: 51px; flex-wrap: wrap; padding-block: 8px; }
   .content { padding-top: 26px; }
   .intro { align-items: start; flex-direction: column; gap: 13px; }
   .key-icon { display: none; }
@@ -120,6 +120,8 @@ dd { margin: 0; font-size: 13px; overflow-wrap: anywhere; }
 .signing-column, .signing-form, .signature-list { display: grid; gap: 12px; }
 .signing-form label, .signature-result { display: grid; gap: 5px; color: var(--muted); font-size: 14px; }
 .signing-form input, .signing-form select, .signature-result textarea { width: 100%; min-width: 0; padding: 9px 10px; border: 1px solid #cbd9ca; border-radius: 7px; background: #fff; color: #19241f; font: inherit; }
+.signing-form .content-timestamp-option { display: flex; align-items: center; gap: 8px; }
+.content-timestamp-option input[type="checkbox"] { width: auto; }
 .signing-form button { justify-self: start; }
 .break-value { overflow-wrap: anywhere; }
 .signature-list { list-style: none; padding: 0; }

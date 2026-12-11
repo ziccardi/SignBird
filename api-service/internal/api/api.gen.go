@@ -52,6 +52,12 @@ const (
 	P7mJobStatusSIGNINGQUEUED    P7mJobStatus = "SIGNING_QUEUED"
 )
 
+// Defines values for P7mSignatureProfile.
+const (
+	CADESBES P7mSignatureProfile = "CADES_BES"
+	CADEST   P7mSignatureProfile = "CADES_T"
+)
+
 // Defines values for SignatureRequestStatus.
 const (
 	SignatureRequestStatusEXPIRED SignatureRequestStatus = "EXPIRED"
@@ -134,6 +140,13 @@ type CreateDigestSignatureRequest struct {
 	Digest          string          `json:"digest"`
 	HashAlgorithm   HashAlgorithm   `json:"hashAlgorithm"`
 	SignatureScheme SignatureScheme `json:"signatureScheme"`
+}
+
+// CreateDigestTimestampRequest defines model for CreateDigestTimestampRequest.
+type CreateDigestTimestampRequest struct {
+	// Digest Standard padded Base64 encoding of the raw file digest
+	Digest        string        `json:"digest"`
+	HashAlgorithm HashAlgorithm `json:"hashAlgorithm"`
 }
 
 // CreateKeyRequest defines model for CreateKeyRequest.
@@ -220,18 +233,26 @@ type KeyCapability struct {
 
 // P7mJob defines model for P7mJob.
 type P7mJob struct {
-	CreatedAt       time.Time          `json:"createdAt"`
-	CredentialId    string             `json:"credentialId"`
-	ExpiresAt       time.Time          `json:"expiresAt"`
-	Filename        string             `json:"filename"`
-	JobId           openapi_types.UUID `json:"jobId"`
-	KeyId           string             `json:"keyId"`
-	SignatureScheme SignatureScheme    `json:"signatureScheme"`
-	Status          P7mJobStatus       `json:"status"`
+	// ContentTimestamp Whether the job also requests a timestamp over the original file
+	ContentTimestamp bool               `json:"contentTimestamp"`
+	CreatedAt        time.Time          `json:"createdAt"`
+	CredentialId     string             `json:"credentialId"`
+	ExpiresAt        time.Time          `json:"expiresAt"`
+	Filename         string             `json:"filename"`
+	JobId            openapi_types.UUID `json:"jobId"`
+	KeyId            string             `json:"keyId"`
+
+	// SignatureProfile CADES_BES uses CAdES Baseline-B. CADES_T adds an RFC 3161 signature timestamp.
+	SignatureProfile P7mSignatureProfile `json:"signatureProfile"`
+	SignatureScheme  SignatureScheme     `json:"signatureScheme"`
+	Status           P7mJobStatus        `json:"status"`
 }
 
 // P7mJobStatus defines model for P7mJob.Status.
 type P7mJobStatus string
+
+// P7mSignatureProfile CADES_BES uses CAdES Baseline-B. CADES_T adds an RFC 3161 signature timestamp.
+type P7mSignatureProfile string
 
 // SignatureRequest defines model for SignatureRequest.
 type SignatureRequest struct {
@@ -288,10 +309,25 @@ type TotpStatus struct {
 	Enabled bool `json:"enabled"`
 }
 
+// TsaSettings defines model for TsaSettings.
+type TsaSettings struct {
+	AllowedUrls []string `json:"allowedUrls"`
+	DefaultUrl  string   `json:"defaultUrl"`
+
+	// Url Active TSA URL, or an empty string if no authority is configured
+	Url string `json:"url"`
+}
+
 // UpdateAliasRequest defines model for UpdateAliasRequest.
 type UpdateAliasRequest struct {
 	// Alias Optional display name. An empty string clears the alias.
 	Alias Alias `json:"alias"`
+}
+
+// UpdateTsaSettings defines model for UpdateTsaSettings.
+type UpdateTsaSettings struct {
+	// Url An authorized TSA URL, or an empty string to restore the deployment default
+	Url string `json:"url"`
 }
 
 // DocumentJobId defines model for DocumentJobId.
@@ -356,9 +392,14 @@ type CreateDigestSignatureParams struct {
 
 // UploadP7mMultipartBody defines parameters for UploadP7m.
 type UploadP7mMultipartBody struct {
-	CredentialId string             `json:"credentialId"`
-	File         openapi_types.File `json:"file"`
-	KeyId        string             `json:"keyId"`
+	// ContentTimestamp For CADES_T, request a timestamp over the original file before approval. Omitted values default to false.
+	ContentTimestamp *bool              `json:"contentTimestamp,omitempty"`
+	CredentialId     string             `json:"credentialId"`
+	File             openapi_types.File `json:"file"`
+	KeyId            string             `json:"keyId"`
+
+	// SignatureProfile CADES_BES uses CAdES Baseline-B. CADES_T adds an RFC 3161 signature timestamp.
+	SignatureProfile *P7mSignatureProfile `json:"signatureProfile,omitempty"`
 }
 
 // ConfirmTotpEnrollmentJSONRequestBody defines body for ConfirmTotpEnrollment for application/json ContentType.
@@ -382,6 +423,9 @@ type RenameCertificateJSONRequestBody = UpdateAliasRequest
 // CreateKeyCsrJSONRequestBody defines body for CreateKeyCsr for application/json ContentType.
 type CreateKeyCsrJSONRequestBody = CreateCsrRequest
 
+// UpdateTsaSettingsJSONRequestBody defines body for UpdateTsaSettings for application/json ContentType.
+type UpdateTsaSettingsJSONRequestBody = UpdateTsaSettings
+
 // CreateDigestSignatureJSONRequestBody defines body for CreateDigestSignature for application/json ContentType.
 type CreateDigestSignatureJSONRequestBody = CreateDigestSignatureRequest
 
@@ -393,6 +437,9 @@ type UploadP7mMultipartRequestBody UploadP7mMultipartBody
 
 // ApproveP7mJSONRequestBody defines body for ApproveP7m for application/json ContentType.
 type ApproveP7mJSONRequestBody = TotpCode
+
+// CreateDigestTimestampJSONRequestBody defines body for CreateDigestTimestamp for application/json ContentType.
+type CreateDigestTimestampJSONRequestBody = CreateDigestTimestampRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
@@ -435,6 +482,12 @@ type ServerInterface interface {
 
 	// (POST /v1/keys/{keyId}/csr)
 	CreateKeyCsr(w http.ResponseWriter, r *http.Request, keyId string, params CreateKeyCsrParams)
+	// Read the active timestamp authority settings
+	// (GET /v1/settings/tsa)
+	GetTsaSettings(w http.ResponseWriter, r *http.Request)
+	// Update the active timestamp authority
+	// (PUT /v1/settings/tsa)
+	UpdateTsaSettings(w http.ResponseWriter, r *http.Request)
 
 	// (GET /v1/signatures/digest)
 	ListDigestSignatures(w http.ResponseWriter, r *http.Request)
@@ -462,6 +515,9 @@ type ServerInterface interface {
 
 	// (GET /v1/signatures/p7m/{jobId}/download)
 	DownloadP7m(w http.ResponseWriter, r *http.Request, jobId DocumentJobId)
+	// Obtain an RFC 3161 timestamp token for a file digest
+	// (POST /v1/timestamps/digest)
+	CreateDigestTimestamp(w http.ResponseWriter, r *http.Request)
 }
 
 // ServerInterfaceWrapper converts contexts to parameters.
@@ -1020,6 +1076,46 @@ func (siw *ServerInterfaceWrapper) CreateKeyCsr(w http.ResponseWriter, r *http.R
 	handler.ServeHTTP(w, r)
 }
 
+// GetTsaSettings operation middleware
+func (siw *ServerInterfaceWrapper) GetTsaSettings(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.GetTsaSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateTsaSettings operation middleware
+func (siw *ServerInterfaceWrapper) UpdateTsaSettings(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateTsaSettings(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 // ListDigestSignatures operation middleware
 func (siw *ServerInterfaceWrapper) ListDigestSignatures(w http.ResponseWriter, r *http.Request) {
 
@@ -1285,6 +1381,26 @@ func (siw *ServerInterfaceWrapper) DownloadP7m(w http.ResponseWriter, r *http.Re
 	handler.ServeHTTP(w, r)
 }
 
+// CreateDigestTimestamp operation middleware
+func (siw *ServerInterfaceWrapper) CreateDigestTimestamp(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CreateDigestTimestamp(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
 type UnescapedCookieParamError struct {
 	ParamName string
 	Err       error
@@ -1418,6 +1534,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/v1/keys/{keyId}/certificates", wrapper.ImportKeyCertificate)
 	m.HandleFunc("PATCH "+options.BaseURL+"/v1/keys/{keyId}/certificates/{certificateId}", wrapper.RenameCertificate)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/keys/{keyId}/csr", wrapper.CreateKeyCsr)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/settings/tsa", wrapper.GetTsaSettings)
+	m.HandleFunc("PUT "+options.BaseURL+"/v1/settings/tsa", wrapper.UpdateTsaSettings)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/digest", wrapper.ListDigestSignatures)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/signatures/digest", wrapper.CreateDigestSignature)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/digest/{requestId}", wrapper.GetDigestSignature)
@@ -1427,6 +1545,7 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/p7m/{jobId}", wrapper.GetP7m)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/signatures/p7m/{jobId}/approve", wrapper.ApproveP7m)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/p7m/{jobId}/download", wrapper.DownloadP7m)
+	m.HandleFunc("POST "+options.BaseURL+"/v1/timestamps/digest", wrapper.CreateDigestTimestamp)
 
 	return m
 }

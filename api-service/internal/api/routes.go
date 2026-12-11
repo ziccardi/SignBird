@@ -1,6 +1,9 @@
 package api
 
 import (
+	"bytes"
+	"errors"
+	"io"
 	"log"
 	"net/http"
 	"net/http/httputil"
@@ -89,6 +92,47 @@ func (s *apiService) forwardActivation(w http.ResponseWriter, r *http.Request) {
 
 func (s *apiService) GetKeyCapabilities(w http.ResponseWriter, r *http.Request) {
 	s.upstream.ServeHTTP(w, r)
+}
+
+func (s *apiService) GetTsaSettings(w http.ResponseWriter, r *http.Request) {
+	s.forwardTsaSettings(w, r)
+}
+
+func (s *apiService) UpdateTsaSettings(w http.ResponseWriter, r *http.Request) {
+	s.forwardTsaSettings(w, r)
+}
+
+func (s *apiService) forwardTsaSettings(w http.ResponseWriter, r *http.Request) {
+	if r.Header.Get("X-SignBird-Tsa-Admin") != "true" {
+		writeJSON(w, http.StatusForbidden, Error{Message: "Administrator role required"})
+		return
+	}
+	if r.Method == http.MethodPut && !readSmallBody(w, r, 4096) {
+		return
+	}
+	s.forwardDocuments(w, r)
+}
+
+func (s *apiService) CreateDigestTimestamp(w http.ResponseWriter, r *http.Request) {
+	if readSmallBody(w, r, 1024) {
+		s.forwardDocuments(w, r)
+	}
+}
+
+func readSmallBody(w http.ResponseWriter, r *http.Request, maxBytes int64) bool {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBytes))
+	if err != nil {
+		var limit *http.MaxBytesError
+		if errors.As(err, &limit) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, Error{Message: "Request body is too large"})
+		} else {
+			writeJSON(w, http.StatusBadRequest, Error{Message: "Unable to read request body"})
+		}
+		return false
+	}
+	r.Body = io.NopCloser(bytes.NewReader(body))
+	r.ContentLength = int64(len(body))
+	return true
 }
 
 func (s *apiService) UploadP7m(w http.ResponseWriter, r *http.Request) { s.forwardDocuments(w, r) }

@@ -11,6 +11,7 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
 import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -29,12 +30,13 @@ import org.springframework.web.server.ResponseStatusException;
 final class Jobs {
     record Owner(String issuer, String subject) {}
     record View(UUID jobId, String filename, String keyId, String credentialId, String status,
-                String signatureScheme, Instant createdAt, Instant expiresAt) {}
-    record Job(UUID id, String filename, String key, String credential, String status, String scheme,
-               Instant createdAt, Instant expiresAt, String certificate, String chain, String digest) {
+                String signatureScheme, Cades.Profile signatureProfile, boolean contentTimestamp, Instant createdAt, Instant expiresAt) {}
+    record Job(UUID id, String filename, String key, String credential, String status, String scheme, Cades.Profile profile, boolean contentTimestamp,
+               Instant createdAt, Instant expiresAt, String certificate, String chain, String digest,
+               Instant preparedSigningTime, byte[] contentToken) {
         View view() {
             var current = !expiresAt.isAfter(Instant.now()) ? "EXPIRED" : status;
-            return new View(id, filename, key, credential, current, scheme, createdAt, expiresAt);
+            return new View(id, filename, key, credential, current, scheme, profile, contentTimestamp, createdAt, expiresAt);
         }
     }
     record Download(String filename, InputStream stream, long byteCount) {}
@@ -42,7 +44,8 @@ final class Jobs {
     private static final Logger LOG = LoggerFactory.getLogger(Jobs.class);
     private static final Pattern STORED_NAME = Pattern.compile("([0-9a-f-]{36})\\.(source|p7m|partial)");
     private static final String COLUMNS = """
-            job_id, filename, key_id, credential_id, status, scheme, created_at, expires_at, certificate_pem, chain_pem, digest
+            job_id, filename, key_id, credential_id, status, scheme, signature_profile, content_timestamp,
+            created_at, expires_at, certificate_pem, chain_pem, digest, prepared_signing_time, content_timestamp_token
             """;
     private static final String OWNED = "SELECT " + COLUMNS + " FROM p7m_jobs WHERE job_id=? AND issuer=? AND subject=?";
 
@@ -51,9 +54,9 @@ final class Jobs {
     private final Peers peers;
     private final Path storage;
     private final int retentionHours;
-    private final Cades cades = new Cades();
+    private final Cades cades;
 
-    Jobs(JdbcTemplate db, TransactionTemplate transactions, Peers peers,
+    Jobs(JdbcTemplate db, TransactionTemplate transactions, Peers peers, Cades cades,
          @Value("${SIGNBIRD_DOCUMENT_DIR:./data}") Path storage,
          @Value("${SIGNBIRD_P7M_RETENTION_HOURS:24}") int retentionHours) throws IOException {
         if (retentionHours < 1) throw new IllegalArgumentException("Invalid P7M retention");
@@ -62,9 +65,16 @@ final class Jobs {
         this.peers = peers;
         this.storage = Files.createDirectories(storage);
         this.retentionHours = retentionHours;
+        this.cades = cades;
     }
 
-    View upload(Owner owner, String bearer, String key, String credential, MultipartFile file) throws IOException {
+    View upload(Owner owner, String bearer, String key, String credential, Cades.Profile profile, boolean contentTimestamp, MultipartFile file) throws IOException {
+        if (contentTimestamp && profile != Cades.Profile.CADES_T) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Content timestamp requires CAdES-T");
+        }
+        if (!cades.supports(profile)) {
+            throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE, "Timestamp authority is not configured");
+        }
         if (file.isEmpty()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "A non-empty file is required");
         var certificate = peers.credential(bearer, key, credential);
         var id = UUID.randomUUID();
@@ -87,9 +97,9 @@ final class Jobs {
         }
         var job = db.queryForObject("""
                 INSERT INTO p7m_jobs (job_id, issuer, subject, key_id, credential_id, filename,
-                    certificate_pem, chain_pem, scheme) VALUES (?,?,?,?,?,?,?,?,?) RETURNING
+                    certificate_pem, chain_pem, scheme, signature_profile, content_timestamp) VALUES (?,?,?,?,?,?,?,?,?,?,?) RETURNING
                 """ + COLUMNS, Jobs::row, id, owner.issuer(), owner.subject(), key, credential, name,
-                certificate.certificate(), certificate.chain(), certificate.scheme());
+                certificate.certificate(), certificate.chain(), certificate.scheme(), profile.name(), contentTimestamp);
         return job.view();
     }
 
@@ -148,12 +158,18 @@ final class Jobs {
             try {
                 var source = path(job.id(), "source");
                 if ("QUEUED".equals(job.status())) {
-                    var digest = cades.prepare(source, job.certificate(), job.chain(), job.createdAt());
-                    db.update("UPDATE p7m_jobs SET status='AWAITING_APPROVAL', digest=? WHERE job_id=?", digest, job.id());
+                    var prepared = cades.prepare(source, job.certificate(), job.chain(), job.createdAt(), job.contentTimestamp());
+                    db.update("""
+                            UPDATE p7m_jobs SET status='AWAITING_APPROVAL', digest=?, prepared_signing_time=?,
+                                content_timestamp_token=? WHERE job_id=?
+                            """, prepared.digest(), prepared.signingTime().atOffset(ZoneOffset.UTC),
+                            prepared.contentToken(), job.id());
                     return;
                 }
                 var partial = path(job.id(), "partial");
-                cades.assemble(source, partial, job.certificate(), job.chain(), job.createdAt(), job.digest(), peers.sign(job));
+                var signingTime = job.preparedSigningTime() == null ? job.createdAt() : job.preparedSigningTime();
+                var prepared = new Cades.Prepared(signingTime, job.digest(), job.contentToken());
+                cades.assemble(source, partial, job.certificate(), job.chain(), prepared, peers.sign(job), job.profile());
                 sync(partial);
                 Files.move(partial, path(job.id(), "p7m"), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
                 db.update("""
@@ -200,10 +216,13 @@ final class Jobs {
     }
 
     private static Job row(ResultSet r, int row) throws SQLException {
+        var preparedSigningTime = r.getObject("prepared_signing_time", OffsetDateTime.class);
         return new Job(r.getObject("job_id", UUID.class), r.getString("filename"), r.getString("key_id"),
-                r.getString("credential_id"), r.getString("status"), r.getString("scheme"),
+                r.getString("credential_id"), r.getString("status"), r.getString("scheme"), Cades.Profile.valueOf(r.getString("signature_profile")),
+                r.getBoolean("content_timestamp"),
                 r.getObject("created_at", OffsetDateTime.class).toInstant(),
                 r.getObject("expires_at", OffsetDateTime.class).toInstant(),
-                r.getString("certificate_pem"), r.getString("chain_pem"), r.getString("digest"));
+                r.getString("certificate_pem"), r.getString("chain_pem"), r.getString("digest"),
+                preparedSigningTime == null ? null : preparedSigningTime.toInstant(), r.getBytes("content_timestamp_token"));
     }
 }

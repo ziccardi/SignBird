@@ -18,3 +18,16 @@ CREATE TABLE IF NOT EXISTS p7m_jobs (
 );
 CREATE INDEX IF NOT EXISTS p7m_jobs_queue ON p7m_jobs (status, next_attempt_at);
 CREATE INDEX IF NOT EXISTS p7m_jobs_owner ON p7m_jobs (issuer, subject, created_at DESC);
+
+CREATE TABLE IF NOT EXISTS digest_timestamp_limits (
+    issuer text NOT NULL,
+    subject text NOT NULL,
+    window_start timestamptz NOT NULL,
+    requests integer NOT NULL,
+    PRIMARY KEY (issuer, subject)
+);
+
+CREATE TABLE IF NOT EXISTS tsa_settings (
+    singleton boolean PRIMARY KEY CHECK (singleton),
+    url text NOT NULL
+);

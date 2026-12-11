@@ -212,6 +212,47 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/settings/tsa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Read the active timestamp authority settings
+         * @description Requires the signbird-admin realm role.
+         */
+        get: operations["getTsaSettings"];
+        /**
+         * Update the active timestamp authority
+         * @description Requires the signbird-admin realm role. The URL must be authorized by the deployment.
+         */
+        put: operations["updateTsaSettings"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/timestamps/digest": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Obtain an RFC 3161 timestamp token for a file digest */
+        post: operations["createDigestTimestamp"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/signatures/p7m": {
         parameters: {
             query?: never;
@@ -394,6 +435,27 @@ export interface components {
             /** @description Standard Base64 signature. ECDSA signatures use ASN.1 DER */
             signature: string;
         };
+        UpdateTsaSettings: {
+            /** @description An authorized TSA URL, or an empty string to restore the deployment default */
+            url: string;
+        };
+        TsaSettings: {
+            /** @description Active TSA URL, or an empty string if no authority is configured */
+            url: string;
+            defaultUrl: string;
+            allowedUrls: string[];
+        };
+        CreateDigestTimestampRequest: {
+            /** @description Standard padded Base64 encoding of the raw file digest */
+            digest: string;
+            hashAlgorithm: components["schemas"]["HashAlgorithm"];
+        };
+        /**
+         * @description CADES_BES uses CAdES Baseline-B. CADES_T adds an RFC 3161 signature timestamp.
+         * @default CADES_BES
+         * @enum {string}
+         */
+        P7mSignatureProfile: "CADES_BES" | "CADES_T";
         P7mJob: {
             /** Format: uuid */
             jobId: string;
@@ -403,6 +465,9 @@ export interface components {
             /** @enum {string} */
             status: "QUEUED" | "AWAITING_APPROVAL" | "SIGNING_QUEUED" | "READY" | "FAILED" | "EXPIRED";
             signatureScheme: components["schemas"]["SignatureScheme"];
+            signatureProfile: components["schemas"]["P7mSignatureProfile"];
+            /** @description Whether the job also requests a timestamp over the original file */
+            contentTimestamp: boolean;
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
@@ -904,6 +969,140 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
+    getTsaSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Timestamp authority settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TsaSettings"];
+                };
+            };
+            /** @description Administrator role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    updateTsaSettings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UpdateTsaSettings"];
+            };
+        };
+        responses: {
+            /** @description Updated timestamp authority settings */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TsaSettings"];
+                };
+            };
+            /** @description URL is outside the deployment allowlist */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Administrator role required */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    createDigestTimestamp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CreateDigestTimestampRequest"];
+            };
+        };
+        responses: {
+            /** @description DER-encoded RFC 3161 TimeStampToken (CMS ContentInfo) */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pkcs7-mime": string;
+                };
+            };
+            /** @description Invalid Base64 digest, digest length, or hash algorithm */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Missing or invalid access token */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Request exceeds 1 KB */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Timestamp request limit reached */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Timestamp authority unavailable or returned an invalid response */
+            502: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Timestamp authority is not configured */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
+        };
+    };
     listP7m: {
         parameters: {
             query?: never;
@@ -937,6 +1136,9 @@ export interface operations {
                 "multipart/form-data": {
                     keyId: string;
                     credentialId: string;
+                    signatureProfile?: components["schemas"]["P7mSignatureProfile"];
+                    /** @description For CADES_T, request a timestamp over the original file before approval. Omitted values default to false. */
+                    contentTimestamp?: boolean;
                     /** Format: binary */
                     file: string;
                 };
@@ -951,6 +1153,20 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["P7mJob"];
                 };
+            };
+            /** @description Invalid upload or signature profile */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Timestamp authority is not configured for CAdES-T */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
             };
             default: components["responses"]["Error"];
         };
