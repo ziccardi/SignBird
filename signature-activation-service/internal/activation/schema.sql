@@ -90,3 +90,20 @@ CREATE TABLE IF NOT EXISTS otp_reset_audit (
     admin_subject text NOT NULL,
     reset_at timestamptz NOT NULL DEFAULT now()
 );
+
+-- Existing grants require the credential owner's approval before further signatures.
+ALTER TABLE automatic_signing_grants ADD COLUMN IF NOT EXISTS grant_id uuid NOT NULL DEFAULT gen_random_uuid();
+ALTER TABLE automatic_signing_grants ADD COLUMN IF NOT EXISTS status text NOT NULL DEFAULT 'PENDING'
+    CHECK (status IN ('PENDING', 'ACTIVE', 'SUSPENDED'));
+CREATE UNIQUE INDEX IF NOT EXISTS automatic_signing_grant_id ON automatic_signing_grants (grant_id);
+
+CREATE TABLE IF NOT EXISTS automatic_signing_authorization_audit (
+    grant_id uuid NOT NULL,
+    owner_issuer text NOT NULL,
+    owner_subject text NOT NULL,
+    client_id text NOT NULL,
+    credential_id text NOT NULL,
+    previous_status text NOT NULL,
+    status text NOT NULL,
+    changed_at timestamptz NOT NULL DEFAULT now()
+);

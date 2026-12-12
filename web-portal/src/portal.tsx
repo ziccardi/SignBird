@@ -2,6 +2,7 @@ import { ArrowDownToLine, ArrowRight, BadgeCheck, ChevronRight, Clock, KeyRound,
 import { useEffect, useId, useRef, useState } from 'react'
 import logo from './assets/signerbird-logo.png'
 import type { Certificate, CsrInput, Key, KeyAlgorithm, KeyCapability, KeyService } from './api'
+import { AutomaticSigningPanel } from './automatic-signing'
 import { AuthenticatorPanel, CodeField } from './authenticator'
 import { DocumentSigningPanel } from './documents'
 import { downloadBlob } from './download'
@@ -327,6 +328,7 @@ export function Dashboard({ service, name, logout, demo = false }: {
           {service.adminUsers && <a className={section === 'settings/users' ? 'nav-current' : 'nav-link'} href="#settings/users" aria-current={section === 'settings/users' ? 'page' : undefined}><ShieldCheck size={19} /> Users <ChevronRight size={16} /></a>}
           {service.serviceAccounts && <a className={section === 'settings/service-accounts' ? 'nav-current' : 'nav-link'} href="#settings/service-accounts" aria-current={section === 'settings/service-accounts' ? 'page' : undefined}><ShieldCheck size={19} /> Service accounts <ChevronRight size={16} /></a>}
           {service.tsaSettings && <a className={section === 'settings/tsa' ? 'nav-current' : 'nav-link'} href="#settings/tsa" aria-current={section === 'settings/tsa' ? 'page' : undefined}><Settings size={19} /> Timestamp settings <ChevronRight size={16} /></a>}
+          {service.activation && <a className={section === 'automatic-signing' ? 'nav-current' : 'nav-link'} href="#automatic-signing" aria-current={section === 'automatic-signing' ? 'page' : undefined}><ShieldCheck size={19} /> Automatic signing <ChevronRight size={16} /></a>}
           {service.activation && <a className={section === 'authenticator' ? 'nav-current' : 'nav-link'} href="#authenticator" aria-current={section === 'authenticator' ? 'page' : undefined}><ShieldCheck size={19} /> Authenticator <ChevronRight size={16} /></a>}
         </nav>
         <div className="profile">
@@ -346,7 +348,7 @@ export function Dashboard({ service, name, logout, demo = false }: {
         </header>
         <div className="content">
           {logoutError && <p className="feedback error" role="alert">{logoutError}</p>}
-          {section === 'settings/users' && service.adminUsers ? <AdminUsersPanel service={service.adminUsers} /> : section === 'settings/service-accounts' && service.serviceAccounts ? <ServiceAccountsPanel service={service.serviceAccounts} /> : section === 'settings/tsa' && service.tsaSettings ? <TsaSettingsPanel service={service.tsaSettings} /> : section === 'timestamps' && service.documents ? <TimestampPanel timestamp={service.documents.timestamp} /> : section === 'documents' && service.documents ? <DocumentSigningPanel documents={service.documents} keys={keys} loadKey={service.detail} /> : section === 'authenticator' && service.activation ? <AuthenticatorPanel activation={service.activation} account={name} /> : section === 'signatures' && service.activation ? <SigningPanel activation={service.activation} keys={keys} capabilities={capabilities} loadKey={service.detail} /> : <>
+          {section === 'automatic-signing' && service.activation ? <AutomaticSigningPanel activation={service.activation} /> : section === 'settings/users' && service.adminUsers ? <AdminUsersPanel service={service.adminUsers} /> : section === 'settings/service-accounts' && service.serviceAccounts ? <ServiceAccountsPanel service={service.serviceAccounts} /> : section === 'settings/tsa' && service.tsaSettings ? <TsaSettingsPanel service={service.tsaSettings} /> : section === 'timestamps' && service.documents ? <TimestampPanel timestamp={service.documents.timestamp} /> : section === 'documents' && service.documents ? <DocumentSigningPanel documents={service.documents} keys={keys} loadKey={service.detail} /> : section === 'authenticator' && service.activation ? <AuthenticatorPanel activation={service.activation} account={name} /> : section === 'signatures' && service.activation ? <SigningPanel activation={service.activation} keys={keys} capabilities={capabilities} loadKey={service.detail} /> : <>
           <section className="intro">
             <div>
               <h1>Keys and certificates</h1>

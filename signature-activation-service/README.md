@@ -50,7 +50,7 @@ SignBird source code is licensed under [Apache License 2.0](../LICENSE).
 
 An activation operator can authorize a dedicated Keycloak service account for one owned signing credential. Use a confidential client with service accounts enabled, Standard flow and Direct access grants disabled, and the API audience mapped into its access tokens. The grant matches the verified token's `iss`, `sub`, and `azp`, plus the exact credential ID. The signing backend still enforces credential ownership and usability.
 
-Provision the dedicated key and certificate under the service account identity. The existing key and certificate management APIs require TOTP for provisioning, so an operator can use the existing enrollment and approval flow with the service account's token during setup. Runtime signing uses the grant below. For an existing service account that owns its credential, apply the grant through an activation database administrator. To create a managed account and assign a dedicated credential through the portal, follow [Service account administration](#service-account-administration).
+Provision the dedicated key and certificate under the service account identity. The existing key and certificate management APIs require TOTP for provisioning, so an operator can use the existing enrollment and approval flow with the service account's token during setup. Runtime signing requires the [owner to activate the grant](#owner-approval-for-automatic-signing). For an existing service account that owns its credential, apply the grant through an activation database administrator. To create a managed account and assign a dedicated credential through the portal, follow [Service account administration](#service-account-administration).
 
 Example SQL with synthetic identifiers:
 
@@ -69,6 +69,18 @@ WHERE issuer = 'https://auth.example.com/realms/signbird'
 Omit `X-TOTP-Code` on `POST /v1/signatures/digest` to request automatic signing. A missing grant returns HTTP 403. Revocation prevents new attempts from being admitted. Requests already admitted can finish. Document signing and operations on keys and certificates continue to use their existing approval flows.
 
 The `automatic_signing_audit` table records the verified identity, credential, request ID, timestamps, and outcome. The service records the attempt before invoking the signer and commits a successful outcome together with the signature history. A `STARTED` row can remain after a process interruption and represents an attempt with an unknown final outcome. Review those rows along with signer logs when investigating an interruption.
+
+## Owner approval for automatic signing
+
+A new grant starts in `PENDING`. After upgrading, existing grants also start in `PENDING` and automatic signing returns HTTP 403 until the credential owner approves the grant. For centrally managed accounts, the credential owner is the registered custody identity. For a direct grant, the service account owns the credential.
+
+1. Sign in as the credential owner and open **Automatic signing**. Select the service account and credential and choose **Authorize**. Confirm with a fresh SignBird OTP.
+2. Choose **Suspend** and confirm to stop admitting new signatures. The owner can do this with an authenticated session even if their authenticator is unavailable. Requests already admitted can finish.
+3. Choose **Resume** and confirm with a new OTP to restore automatic signing.
+
+An administrator can assign a credential. The verified owner identity controls activation and suspension. If the owner is a non-interactive custody account, use its access token to call `GET /v1/automatic-signing/authorizations` and `PUT /v1/automatic-signing/authorizations/{grantId}`. Use `{"status":"ACTIVE","code":"FRESH_OTP"}` for approval or resumption and `{"status":"SUSPENDED"}` to suspend. Use the existing authenticator enrollment flow for the custody account. The signing service account continues to sign without an OTP once the authorization is active.
+
+The service records approval, suspension and resumption in `automatic_signing_authorization_audit`. Suspension preserves the grant and signature history. A revoked grant that is granted again requires new approval.
 
 ## Service account administration
 
@@ -184,7 +196,7 @@ SQL
 
 1. Open the [local portal](http://127.0.0.1:5173/#settings/service-accounts) as a user with the `signbird-admin` role. Open **Service accounts**.
 2. Enter a unique **Client ID**, for example `signbird-demo-signer`. Use 3 to 63 lowercase letters, digits or hyphens, starting with a letter. Select **Portal automation test** and choose **Create service account**.
-3. Copy the **Client Secret** while the confirmation is open. Put it in the job's secret store. Use the **Key ID** and **Credential ID** listed for the new account with the current [SignBird CLI](../cli/README.md#service-accounts).
+3. Copy the **Client Secret** while the confirmation is open. Have the custody identity [approve the grant](#owner-approval-for-automatic-signing) before signing. Put it in the job's secret store. Use the **Key ID** and **Credential ID** listed for the new account with the current [SignBird CLI](../cli/README.md#service-accounts).
 
 For a local test, paste the secret into the terminal prompt and sign a fresh sample file:
 

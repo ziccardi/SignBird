@@ -167,8 +167,8 @@ func TestApprovalLifecycle(t *testing.T) {
 	}
 	// Automatic signing requires the exact issuer, subject, client and credential grant.
 	call("job", "POST", path, input, 403)
-	if _, err := pool.Exec(ctx, `INSERT INTO automatic_signing_grants VALUES
-		('issuer', 'job', 'test-client', $1)`, credentialID); err != nil {
+	if _, err := pool.Exec(ctx, `INSERT INTO automatic_signing_grants (issuer,subject,client_id,credential_id,status) VALUES
+		('issuer', 'job', 'test-client', $1, 'ACTIVE')`, credentialID); err != nil {
 		t.Fatal(err)
 	}
 	call("job", "POST", path, strings.Replace(input, credentialID, keyID, 1), 403)
@@ -256,13 +256,62 @@ func TestApprovalLifecycle(t *testing.T) {
 		t.Fatal("account listing exposed a client secret")
 	}
 
+	const authorizationsPath = "/v1/automatic-signing/authorizations"
+	var authorizations []ownerAuthorization
+	read(call("vault", "GET", authorizationsPath, "", 200), &authorizations)
+	if len(authorizations) != 1 || authorizations[0].Status != "PENDING" || authorizations[0].CredentialID != credentialID {
+		t.Fatalf("unexpected owner authorizations: %+v", authorizations)
+	}
+	actionPath := authorizationsPath + "/" + authorizations[0].ID
+	read(call("admin", "GET", authorizationsPath, "", 200), &authorizations)
+	if len(authorizations) != 0 {
+		t.Fatal("administrator could list another owner's grant")
+	}
+	call("admin", "PUT", actionPath, `{"status":"ACTIVE"}`, 404)
+	call("vault", "PUT", actionPath, `{"status":"ACTIVE"}`, 400)
+	call("vault", "PUT", actionPath, `{"status":"SUSPENDED"}`, 409)
+
 	tokenIssuer = s.provisioner.issuer
 	call("job", "GET", certificatePath, "", 200)
-	call("job", "POST", path, input, 200)
-	if signed != 3 {
-		t.Fatal("expected one delegated signature")
-	}
+	call("job", "PUT", actionPath, `{"status":"ACTIVE"}`, 404)
+	call("job", "POST", path, input, 403)
 	tokenIssuer = "issuer"
+
+	var vaultEnrollment map[string]string
+	read(call("vault", "POST", "/v1/activation/totp", "", 200), &vaultEnrollment)
+	vaultSeed, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(vaultEnrollment["secret"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	vaultCounter := time.Now().Unix() / 30
+	call("vault", "POST", "/v1/activation/totp/confirm", body(otp(vaultSeed, vaultCounter-1)), 200)
+	activate := func(counter int64) string {
+		return `{"status":"ACTIVE","code":"` + otp(vaultSeed, counter) + `"}`
+	}
+	call("vault", "PUT", actionPath, activate(vaultCounter), 200)
+	jobSign := func(status int) *httptest.ResponseRecorder {
+		tokenIssuer = s.provisioner.issuer
+		defer func() { tokenIssuer = "issuer" }()
+		return call("job", "POST", path, input, status)
+	}
+	var delegated signatureRequest
+	read(jobSign(200), &delegated)
+	call("vault", "PUT", actionPath, `{"status":"SUSPENDED"}`, 200)
+	call("vault", "PUT", actionPath, `{"status":"SUSPENDED"}`, 200)
+	jobSign(403)
+	if signed != 3 {
+		t.Fatal("pending or suspended grant reached the signer")
+	}
+	call("vault", "PUT", actionPath, activate(vaultCounter), 400)
+	call("vault", "PUT", actionPath, activate(vaultCounter+1), 200)
+	jobSign(200)
+	tokenIssuer = s.provisioner.issuer
+	call("job", "GET", path+"/"+delegated.ID, "", 200)
+	tokenIssuer = "issuer"
+	var events int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM automatic_signing_authorization_audit WHERE owner_subject='vault'`).Scan(&events); err != nil || events != 3 {
+		t.Fatalf("expected three owner transitions, got %d: %v", events, err)
+	}
 
 	const usersPath = "/v1/admin/users"
 	const resetPath = usersPath + "/alice/otp"

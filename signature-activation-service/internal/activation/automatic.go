@@ -21,7 +21,7 @@ func (s *service) createAutomatic(w http.ResponseWriter, r *http.Request, item s
 	var outcome string
 	var owner automaticOwner
 	// Persist the decision and snapshot the authorized owner before contacting the signer.
-	err := s.pool.QueryRow(ctx, `WITH grant_details AS (`+automaticGrant+`), audited AS (
+	err := s.pool.QueryRow(ctx, `WITH grant_details AS (`+automaticGrant+` AND g.status='ACTIVE'), audited AS (
 		INSERT INTO automatic_signing_audit
 			(request_id, issuer, subject, client_id, credential_id, outcome, finished_at)
 		SELECT $5, $1, $2, $3, $4,
@@ -92,11 +92,12 @@ type automaticOwner struct {
 	issuer, subject, keyID string
 }
 
-const automaticGrant = `SELECT d.owner_issuer, d.owner_subject, d.key_id
-	FROM automatic_signing_grants g
+const automaticGrant = `SELECT d.owner_issuer, d.owner_subject, d.key_id` + automaticGrantSource +
+	` WHERE g.issuer=$1 AND g.subject=$2 AND g.client_id=$3 AND g.credential_id=$4`
+
+const automaticGrantSource = ` FROM automatic_signing_grants g
 	LEFT JOIN managed_service_accounts a USING (issuer, subject, client_id, credential_id)
-	LEFT JOIN dedicated_signing_credentials d ON d.credential_id=a.credential_id
-	WHERE g.issuer=$1 AND g.subject=$2 AND g.client_id=$3 AND g.credential_id=$4`
+	LEFT JOIN dedicated_signing_credentials d ON d.credential_id=a.credential_id`
 
 func (s testSigner) automatic(r *http.Request, method string, owner automaticOwner, credential string, payload []byte, into *signerResponse) error {
 	if owner.keyID != "" {
