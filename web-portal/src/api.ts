@@ -39,6 +39,11 @@ export interface TsaSettingsService {
   update(url: string): Promise<TsaSettings>
 }
 
+export interface AdminUsersService {
+  list(offset: number): Promise<components['schemas']['AdminUserPage']>
+  resetOtp(userId: string): Promise<void>
+}
+
 export interface ServiceAccountsService {
   list(): Promise<components['schemas']['ServiceAccountInventory']>
   create(input: components['schemas']['CreateServiceAccountRequest']): Promise<components['schemas']['CreatedServiceAccount']>
@@ -46,6 +51,7 @@ export interface ServiceAccountsService {
 
 export interface KeyService {
   tsaSettings?: TsaSettingsService
+  adminUsers?: AdminUsersService
   serviceAccounts?: ServiceAccountsService
   externalCertificates?: {
     createCsr(keyId: string, subject: CsrInput, code: string): Promise<string>
@@ -83,6 +89,15 @@ export function connectApi(getToken: () => Promise<string>, isAdministrator = fa
   })
 
   return {
+    adminUsers: isAdministrator ? {
+      async list(offset) {
+        return read(await client.GET('/v1/admin/users', { params: { query: { offset } }, cache: 'no-store' }))
+      },
+      async resetOtp(userId) {
+        const result = await client.DELETE('/v1/admin/users/{userId}/otp', { params: { path: { userId } }, cache: 'no-store' })
+        if (!result.response.ok) read(result)
+      },
+    } : undefined,
     serviceAccounts: isAdministrator ? {
       async list() {
         return read(await client.GET('/v1/admin/service-accounts', { cache: 'no-store' }))

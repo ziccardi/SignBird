@@ -12,6 +12,42 @@ paths:
       responses:
         '204':
           description: Service is running
+  /v1/admin/users:
+    get:
+      operationId: listAdminUsers
+      summary: List Keycloak users and their SignBird OTP status as an administrator
+      parameters:
+        - name: offset
+          in: query
+          schema:
+            type: integer
+            minimum: 0
+            maximum: 2147483597
+            default: 0
+      responses:
+        '200':
+          description: A page of up to 50 users
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AdminUserPage'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/admin/users/{userId}/otp:
+    delete:
+      operationId: resetAdminUserOtp
+      summary: Remove the user's SignBird OTP enrollment as an administrator
+      parameters:
+        - name: userId
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '204':
+          description: The user can set up SignBird OTP again
+        default:
+          $ref: '#/components/responses/Error'
   /v1/admin/service-accounts:
     get:
       operationId: listServiceAccounts
@@ -624,6 +660,28 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    AdminUserPage:
+      type: object
+      required: [users]
+      properties:
+        users:
+          type: array
+          items:
+            $ref: '#/components/schemas/AdminUser'
+        nextOffset:
+          type: integer
+    AdminUser:
+      type: object
+      required: [id, username, otpStatus]
+      properties:
+        id:
+          type: string
+        username:
+          type: string
+        otpStatus:
+          type: string
+          enum: [NOT_SET_UP, PENDING, ENABLED]
+
     DedicatedSigningCredential:
       type: object
       required: [credentialId, keyId, label]

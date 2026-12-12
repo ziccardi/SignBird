@@ -63,6 +63,8 @@ func scanRequest(row scanner) (signatureRequest, error) {
 
 func (s *service) routes() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/admin/users", s.listAdminUsers)
+	mux.HandleFunc("DELETE /v1/admin/users/{userId}/otp", s.resetAdminUserOTP)
 	mux.HandleFunc("GET /v1/admin/service-accounts", s.listServiceAccounts)
 	mux.HandleFunc("POST /v1/admin/service-accounts", s.createServiceAccount)
 	mux.HandleFunc("GET /v1/signing-credentials/{credentialId}/certificate", s.getAutomaticCertificate)

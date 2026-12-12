@@ -74,6 +74,12 @@ The `automatic_signing_audit` table records the verified identity, credential, r
 
 The Web Portal exposes **Service accounts** to users with the `signbird-admin` realm role. The activation service independently verifies that role. A managed account receives a single dedicated credential. The creation response contains the client secret and uses `Cache-Control: no-store`. SignBird stores the account, grant and creating administrator in PostgreSQL. Account listings contain only identifiers and credential metadata.
 
+### Administer user OTP
+
+The portal's **Users** page lists the Keycloak realm users and their SignBird OTP status. An administrator with the `signbird-admin` realm role can confirm a reset for an enabled or pending enrollment. The user can then enroll again under **Authenticator**. Existing keys, signature history, and automatic signing grants are preserved. The reset affects SignBird's signing authenticator. Keycloak login MFA is managed in Keycloak.
+
+To enable user administration, grant the configured provisioning client's service account the read-only `realm-management` client roles `query-users` and `view-users`. If **Full scope allowed** is off, add both as scope mappings in the client's dedicated scope. Apply this to existing realms as well. The activation database records the administrator, target, and time for each reset in `otp_reset_audit`.
+
 ### Configure local Keycloak
 
 Use the existing `signbird` realm in the Keycloak Admin Console. A Keycloak administrator performs this setup. Give the user who will use the SignBird portal the `signbird-admin` realm role and have them sign in again.

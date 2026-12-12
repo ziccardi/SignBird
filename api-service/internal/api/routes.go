@@ -182,3 +182,11 @@ func (s *apiService) CreateServiceAccount(w http.ResponseWriter, r *http.Request
 func (s *apiService) GetSigningCredentialCertificate(w http.ResponseWriter, r *http.Request, _ string) {
 	s.forwardActivation(w, r)
 }
+
+func (s *apiService) ListAdminUsers(w http.ResponseWriter, r *http.Request, _ ListAdminUsersParams) {
+	s.forwardActivation(w, r)
+}
+
+func (s *apiService) ResetAdminUserOtp(w http.ResponseWriter, r *http.Request, _ string) {
+	s.forwardActivation(w, r)
+}

@@ -19,6 +19,13 @@ const (
 	BearerAuthScopes = "bearerAuth.Scopes"
 )
 
+// Defines values for AdminUserOtpStatus.
+const (
+	AdminUserOtpStatusENABLED  AdminUserOtpStatus = "ENABLED"
+	AdminUserOtpStatusNOTSETUP AdminUserOtpStatus = "NOT_SET_UP"
+	AdminUserOtpStatusPENDING  AdminUserOtpStatus = "PENDING"
+)
+
 // Defines values for CreateKeyRequestKeystoreId.
 const (
 	Pkcs12Test CreateKeyRequestKeystoreId = "pkcs12-test"
@@ -73,10 +80,26 @@ const (
 
 // Defines values for SignedDigestStatus.
 const (
-	EXPIRED SignedDigestStatus = "EXPIRED"
-	PENDING SignedDigestStatus = "PENDING"
-	SIGNED  SignedDigestStatus = "SIGNED"
+	SignedDigestStatusEXPIRED SignedDigestStatus = "EXPIRED"
+	SignedDigestStatusPENDING SignedDigestStatus = "PENDING"
+	SignedDigestStatusSIGNED  SignedDigestStatus = "SIGNED"
 )
+
+// AdminUser defines model for AdminUser.
+type AdminUser struct {
+	Id        string             `json:"id"`
+	OtpStatus AdminUserOtpStatus `json:"otpStatus"`
+	Username  string             `json:"username"`
+}
+
+// AdminUserOtpStatus defines model for AdminUser.OtpStatus.
+type AdminUserOtpStatus string
+
+// AdminUserPage defines model for AdminUserPage.
+type AdminUserPage struct {
+	NextOffset *int        `json:"nextOffset,omitempty"`
+	Users      []AdminUser `json:"users"`
+}
 
 // Alias Optional display name. An empty string clears the alias.
 type Alias = string
@@ -378,6 +401,11 @@ type IdempotencyKey = string
 // TotpCodeHeader defines model for TotpCodeHeader.
 type TotpCodeHeader = string
 
+// ListAdminUsersParams defines parameters for ListAdminUsers.
+type ListAdminUsersParams struct {
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // IssueCertificateParams defines parameters for IssueCertificate.
 type IssueCertificateParams struct {
 	// IdempotencyKey Reuse the same value to retry a creation or issuance.
@@ -503,6 +531,12 @@ type ServerInterface interface {
 	// Create a service account with one dedicated signing credential
 	// (POST /v1/admin/service-accounts)
 	CreateServiceAccount(w http.ResponseWriter, r *http.Request)
+	// List Keycloak users and their SignBird OTP status as an administrator
+	// (GET /v1/admin/users)
+	ListAdminUsers(w http.ResponseWriter, r *http.Request, params ListAdminUsersParams)
+	// Remove the user's SignBird OTP enrollment as an administrator
+	// (DELETE /v1/admin/users/{userId}/otp)
+	ResetAdminUserOtp(w http.ResponseWriter, r *http.Request, userId string)
 
 	// (POST /v1/certificates)
 	IssueCertificate(w http.ResponseWriter, r *http.Request, params IssueCertificateParams)
@@ -685,6 +719,70 @@ func (siw *ServerInterfaceWrapper) CreateServiceAccount(w http.ResponseWriter, r
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.CreateServiceAccount(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAdminUsers operation middleware
+func (siw *ServerInterfaceWrapper) ListAdminUsers(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	// Parameter object where we will unmarshal all parameters from the context
+	var params ListAdminUsersParams
+
+	// ------------- Optional query parameter "offset" -------------
+
+	err = runtime.BindQueryParameter("form", true, false, "offset", r.URL.Query(), &params.Offset)
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "offset", Err: err})
+		return
+	}
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAdminUsers(w, r, params)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ResetAdminUserOtp operation middleware
+func (siw *ServerInterfaceWrapper) ResetAdminUserOtp(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "userId" -------------
+	var userId string
+
+	err = runtime.BindStyledParameterWithOptions("simple", "userId", r.PathValue("userId"), &userId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "userId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ResetAdminUserOtp(w, r, userId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1645,6 +1743,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/v1/activation/totp/confirm", wrapper.ConfirmTotpEnrollment)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/admin/service-accounts", wrapper.ListServiceAccounts)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/admin/service-accounts", wrapper.CreateServiceAccount)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/admin/users", wrapper.ListAdminUsers)
+	m.HandleFunc("DELETE "+options.BaseURL+"/v1/admin/users/{userId}/otp", wrapper.ResetAdminUserOtp)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/certificates", wrapper.IssueCertificate)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/keys", wrapper.ListKeys)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/keys", wrapper.CreateKey)

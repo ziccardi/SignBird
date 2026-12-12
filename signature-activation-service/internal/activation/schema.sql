@@ -82,3 +82,11 @@ CREATE TABLE IF NOT EXISTS managed_service_accounts (
     created_by_subject text NOT NULL,
     created_at timestamptz NOT NULL DEFAULT now()
 );
+
+CREATE TABLE IF NOT EXISTS otp_reset_audit (
+    issuer text NOT NULL,
+    subject text NOT NULL,
+    admin_issuer text NOT NULL,
+    admin_subject text NOT NULL,
+    reset_at timestamptz NOT NULL DEFAULT now()
+);
