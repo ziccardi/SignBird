@@ -316,20 +316,45 @@ export function Dashboard({ service, name, logout, demo = false }: {
   }
 
   const history = detail?.certificates ?? []
+  const navigation = [
+    { label: 'Signing', links: [
+      { section: 'documents', label: 'Sign a file', Icon: Signature, available: !!service.documents },
+      { section: 'signatures', label: 'Sign a digest', Icon: Signature, available: !!service.activation },
+      { section: 'timestamps', label: 'Timestamp', Icon: Clock, available: !!service.documents },
+    ] },
+    { label: 'Credentials', links: [
+      { section: 'keys', label: 'Keys and certificates', Icon: KeyRound, available: true },
+      { section: 'automatic-signing', label: 'Automatic signing', Icon: ShieldCheck, available: !!service.activation },
+    ] },
+    { label: 'Account', links: [
+      { section: 'authenticator', label: 'Authenticator', Icon: ShieldCheck, available: !!service.activation },
+    ] },
+    { label: 'Administration', links: [
+      { section: 'settings/users', label: 'Users', Icon: ShieldCheck, available: !!service.adminUsers },
+      { section: 'settings/service-accounts', label: 'Service accounts', Icon: ShieldCheck, available: !!service.serviceAccounts },
+      { section: 'settings/tsa', label: 'Timestamp settings', Icon: Settings, available: !!service.tsaSettings },
+    ] },
+  ]
   return (
     <div className="shell">
       <aside className="sidebar">
         <Brand />
-        <nav aria-label="Main navigation">
-          <a className={section === 'keys' ? 'nav-current' : 'nav-link'} href="#keys" aria-current={section === 'keys' ? 'page' : undefined}><KeyRound size={19} /> Keys and certificates <ChevronRight size={16} /></a>
-          {service.activation && <a className={section === 'signatures' ? 'nav-current' : 'nav-link'} href="#signatures" aria-current={section === 'signatures' ? 'page' : undefined}><Signature size={19} /> Sign digest <ChevronRight size={16} /></a>}
-          {service.documents && <a className={section === 'documents' ? 'nav-current' : 'nav-link'} href="#documents" aria-current={section === 'documents' ? 'page' : undefined}><Signature size={19} /> P7M signing <ChevronRight size={16} /></a>}
-          {service.documents && <a className={section === 'timestamps' ? 'nav-current' : 'nav-link'} href="#timestamps" aria-current={section === 'timestamps' ? 'page' : undefined}><Clock size={19} /> Timestamp <ChevronRight size={16} /></a>}
-          {service.adminUsers && <a className={section === 'settings/users' ? 'nav-current' : 'nav-link'} href="#settings/users" aria-current={section === 'settings/users' ? 'page' : undefined}><ShieldCheck size={19} /> Users <ChevronRight size={16} /></a>}
-          {service.serviceAccounts && <a className={section === 'settings/service-accounts' ? 'nav-current' : 'nav-link'} href="#settings/service-accounts" aria-current={section === 'settings/service-accounts' ? 'page' : undefined}><ShieldCheck size={19} /> Service accounts <ChevronRight size={16} /></a>}
-          {service.tsaSettings && <a className={section === 'settings/tsa' ? 'nav-current' : 'nav-link'} href="#settings/tsa" aria-current={section === 'settings/tsa' ? 'page' : undefined}><Settings size={19} /> Timestamp settings <ChevronRight size={16} /></a>}
-          {service.activation && <a className={section === 'automatic-signing' ? 'nav-current' : 'nav-link'} href="#automatic-signing" aria-current={section === 'automatic-signing' ? 'page' : undefined}><ShieldCheck size={19} /> Automatic signing <ChevronRight size={16} /></a>}
-          {service.activation && <a className={section === 'authenticator' ? 'nav-current' : 'nav-link'} href="#authenticator" aria-current={section === 'authenticator' ? 'page' : undefined}><ShieldCheck size={19} /> Authenticator <ChevronRight size={16} /></a>}
+        <nav className="portal-nav" aria-label="Main navigation">
+          {navigation.map(group => {
+            const links = group.links.filter(link => link.available)
+            if (!links.length) return null
+            return <div className="nav-group" key={group.label}>
+              <p>{group.label}</p>
+              <ul aria-label={group.label}>
+                {links.map(({ section: target, label, Icon }) => <li key={target}>
+                  <a className={section === target ? 'nav-current' : 'nav-link'} href={`#${target}`}
+                    aria-current={section === target ? 'page' : undefined}>
+                    <Icon size={18} aria-hidden="true" /> {label} <ChevronRight className="nav-chevron" size={16} aria-hidden="true" />
+                  </a>
+                </li>)}
+              </ul>
+            </div>
+          })}
         </nav>
         <div className="profile">
           <div className="avatar" aria-hidden="true">{name.slice(0, 2).toUpperCase()}</div>

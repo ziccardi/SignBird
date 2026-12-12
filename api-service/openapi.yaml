@@ -1194,6 +1194,10 @@ components:
           $ref: '#/components/schemas/HashAlgorithm'
         signatureScheme:
           $ref: '#/components/schemas/SignatureScheme'
+        createdAt:
+          type: string
+          format: date-time
+          description: Time the history entry was created
         expiresAt:
           type: string
           format: date-time

@@ -2,7 +2,7 @@ import type { Certificate, Key } from './api'
 
 const dateFormat = new Intl.DateTimeFormat('en-GB', { day: '2-digit', month: 'short', year: 'numeric' })
 export const date = (value: string) => dateFormat.format(new Date(value))
-const shortId = (value: string) => `${value.slice(0, 8)}…${value.slice(-4)}`
+export const shortId = (value: string) => `${value.slice(0, 8)}…${value.slice(-4)}`
 
 export const keyName = (key: Key) => key.alias || shortId(key.keyId)
 export function keyOption(key: Key, keys: Key[]) {
