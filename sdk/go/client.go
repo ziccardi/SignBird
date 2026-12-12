@@ -28,3 +28,22 @@ func NewClient(config Config) (*Client, error) {
 	}
 	return &Client{api: client}, nil
 }
+
+// Credential identifies a usable signing credential and its certificate subject.
+type Credential struct {
+	ID        string
+	SubjectDN string
+}
+
+// ListCredentials returns the credentials available to the authenticated CSC user.
+func (c *Client) ListCredentials(ctx context.Context) ([]Credential, error) {
+	entries, err := c.api.ListCredentials(ctx)
+	if err != nil {
+		return nil, err
+	}
+	result := make([]Credential, 0, len(entries))
+	for _, entry := range entries {
+		result = append(result, Credential{ID: entry.ID, SubjectDN: entry.Cert.SubjectDN})
+	}
+	return result, nil
+}

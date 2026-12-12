@@ -8,6 +8,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"net/http"
+	"strconv"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/ziccardi/SignBird/key-certificate-service/internal/db"
@@ -15,9 +16,36 @@ import (
 
 func (s *service) testSigner() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /internal/signing-credentials", s.listSigningCredentials)
 	mux.HandleFunc("GET /internal/signing-credentials/{credentialId}", s.signDigest)
 	mux.HandleFunc("POST /internal/signing-credentials/{credentialId}", s.signDigest)
 	return mux
+}
+
+func (s *service) listSigningCredentials(w http.ResponseWriter, r *http.Request) {
+	actor := r.Context().Value(identityKey{}).(identity)
+	pageSize, err := strconv.Atoi(r.URL.Query().Get("limit"))
+	if err != nil || pageSize < 1 || pageSize > 101 {
+		fail(w, http.StatusBadRequest, "Invalid page size")
+		return
+	}
+	rows, err := s.queries.ListOwnedSigningCredentials(r.Context(), db.ListOwnedSigningCredentialsParams{
+		Issuer: actor.issuer, Subject: actor.subject, AfterID: r.URL.Query().Get("after"), PageSize: int32(pageSize),
+	})
+	if err != nil {
+		internalError(w, err)
+		return
+	}
+	result := make([]map[string]string, 0, len(rows))
+	for _, row := range rows {
+		credential := map[string]string{"credentialId": row.CredentialID}
+		if r.URL.Query().Get("details") == "true" {
+			credential["signatureScheme"] = signingScheme(row.Algorithm)
+			credential["certificatePem"], credential["chainPem"] = row.CertificatePem, row.ChainPem
+		}
+		result = append(result, credential)
+	}
+	reply(w, http.StatusOK, result)
 }
 
 func (s *service) signDigest(w http.ResponseWriter, r *http.Request) {
@@ -35,19 +63,10 @@ func (s *service) signDigest(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if r.Method == http.MethodGet {
-		result := map[string]string{"keyId": credential.KeyID, "signatureScheme": signingScheme(credential.Algorithm)}
-		certs, err := s.queries.ListCertificates(ctx, credential.KeyID)
-		if err != nil {
-			internalError(w, err)
-			return
-		}
-		for _, cert := range certs {
-			if cert.CredentialID == r.PathValue("credentialId") {
-				result["certificatePem"], result["chainPem"] = cert.CertificatePem, cert.ChainPem
-				break
-			}
-		}
-		reply(w, http.StatusOK, result)
+		reply(w, http.StatusOK, map[string]string{
+			"keyId": credential.KeyID, "signatureScheme": signingScheme(credential.Algorithm),
+			"certificatePem": credential.CertificatePem, "chainPem": credential.ChainPem,
+		})
 		return
 	}
 

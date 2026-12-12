@@ -11,7 +11,7 @@ func TestServiceTokenUsesClientCredentials(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		client, secret, ok := r.BasicAuth()
 		if !ok || client != "job" || secret != "test-secret" ||
-			r.Method != http.MethodPost || r.FormValue("grant_type") != "client_credentials" {
+			r.Method != http.MethodPost || r.FormValue("grant_type") != "client_credentials" || r.FormValue("scope") != "service" {
 			t.Error("unexpected service token request")
 			w.WriteHeader(http.StatusBadRequest)
 			return

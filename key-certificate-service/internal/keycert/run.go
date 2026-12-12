@@ -64,7 +64,9 @@ func Run(args []string) {
 			log.Fatal("signer token must be distinct and at least 32 characters")
 		}
 		s.consumeCode = otpConsumer(signerToken)
-		mux.Handle("/internal/signing-credentials/", authenticate(signerToken, verifier, s.testSigner()))
+		signer := authenticate(signerToken, verifier, s.testSigner())
+		mux.Handle("/internal/signing-credentials/", signer)
+		mux.Handle("GET /internal/signing-credentials", signer)
 		mux.HandleFunc("GET /internal/queued-signing-credentials/{credentialId}", trustedQueuedSigner(signerToken, s.signDigest))
 		mux.HandleFunc("POST /internal/queued-signing-credentials/{credentialId}", trustedQueuedSigner(signerToken, s.signDigest))
 	}

@@ -81,6 +81,27 @@ func (k *keycloakProvisioner) create(ctx context.Context, token, id, clientID, s
 	}, nil)
 }
 
+func (k *keycloakProvisioner) assignCSCServiceScope(ctx context.Context, token, id string) error {
+	var scopes []struct {
+		ID         string            `json:"id"`
+		Name       string            `json:"name"`
+		Protocol   string            `json:"protocol"`
+		Attributes map[string]string `json:"attributes"`
+	}
+	scopesURL := strings.TrimSuffix(k.clientsURL, "/clients") + "/client-scopes"
+	if err := k.admin(ctx, http.MethodGet, scopesURL, token, http.StatusOK, nil, &scopes); err != nil {
+		return err
+	}
+	for _, scope := range scopes {
+		if scope.Name == "service" && scope.Protocol == "openid-connect" && scope.Attributes["include.in.token.scope"] == "true" {
+			return k.admin(ctx, http.MethodPut, k.clientsURL+"/"+id+"/optional-client-scopes/"+url.PathEscape(scope.ID),
+				token, http.StatusNoContent, nil, nil)
+		}
+	}
+	// Operators can configure the scope and enable CSC for this client after provisioning.
+	return nil
+}
+
 func (k *keycloakProvisioner) subject(ctx context.Context, token, id string) (string, error) {
 	var user struct {
 		ID string `json:"id"`

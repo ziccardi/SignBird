@@ -333,6 +333,21 @@ func TestKeyAndCertificateLifecycle(t *testing.T) {
 		t.Fatal("key history does not expose the imported certificate details")
 	}
 	call("alice", "GET", "/internal/signing-credentials/"+imported.CredentialID, "", "", 200)
+	var ownedCredentials []map[string]string
+	readResponse(t, call("alice", "GET", "/internal/signing-credentials?limit=100&details=true", "", "", 200), &ownedCredentials)
+	found := false
+	for _, credential := range ownedCredentials {
+		if credential["credentialId"] == imported.CredentialID {
+			found = credential["certificatePem"] != "" && credential["signatureScheme"] != ""
+		}
+	}
+	if !found {
+		t.Fatal("the signer did not list the imported credential")
+	}
+	readResponse(t, call("unrelated-user", "GET", "/internal/signing-credentials?limit=100", "", "", 200), &ownedCredentials)
+	if len(ownedCredentials) != 0 {
+		t.Fatal("the signer exposed credentials from another owner")
+	}
 
 	var profiles []keyCapability
 	readResponse(t, call("alice", "GET", "/v1/keys/capabilities", "", "", 200), &profiles)

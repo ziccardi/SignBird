@@ -4,7 +4,7 @@ Create a CAdES-BES P7M containing a local document. The SDK supports SHA-256 wit
 
 ## Usage
 
-Import `github.com/ziccardi/SignBird/sdk/go` as `signbird`. Supply a function that returns a current bearer token and a callback that obtains a fresh OTP from the user. The SDK calls the OTP callback just before the signing request. Returning an error from the callback cancels signing.
+Import `github.com/ziccardi/SignBird/sdk/go` as `signbird`. Supply a function that returns a current bearer token with the CSC `service` scope and a callback that obtains a fresh OTP from the user. The SDK calls the OTP callback just before `credentials/authorize` and uses the returned SAD in `signatures/signHash`. Returning an error from the callback cancels signing.
 
 ```go
 client, err := signbird.NewClient(signbird.Config{
@@ -15,15 +15,14 @@ if err != nil {
     return err
 }
 return client.SignP7M(ctx, output, input, signbird.SignOptions{
-    KeyID:        keyID,
     CredentialID: credentialID,
     OTP:          requestOTP,
 })
 ```
 
-For a service account with an explicit automatic signing grant, set `SignOptions.Automatic` to `true` and leave `OTP` unset. Supply a function that returns the service account's access token. The server verifies the grant for the credential before signing.
+For a service account with an explicit automatic signing grant, set `SignOptions.Automatic` to `true`, supply `KeyID`, and leave `OTP` unset. Supply a function that returns the service account's access token with the CSC `service` scope. The SDK authorizes the digest through CSC without `authData`. The server verifies the grant before issuing the SAD and again before signing.
 
-The key and credential identifiers come from SignBird. The selected credential must have a currently valid signing certificate. Use an HTTPS base URL outside local development.
+Use `ListCredentials` to discover credential IDs and certificate subjects. For interactive signing, `KeyID` can optionally check the credential against a selected key. The selected credential must have a currently valid signing certificate. Use an HTTPS base URL outside local development.
 
 `SignP7M` takes an `io.Reader` and an `io.Writer`. It buffers the original and the generated P7M in memory, so callers should set input limits suitable for their applications. The SDK checks the returned signature against the credential's certificate before writing output.
 

@@ -7,7 +7,7 @@ This Go service implements test-only digest signing with PKCS#12 and TOTP. It is
 1. Sign in to the [local portal](http://127.0.0.1:5173/). Open **Authenticator** to set up TOTP.
 2. Start authenticator setup. Scan the QR code in Google Authenticator or another compatible application. To enroll manually, add the displayed setup key as a time-based entry. Confirm enrollment with a six-digit code.
 3. Create a test key and issue a certificate if needed. Use a fresh code for each change.
-4. Under **Digest signing**, select a signing credential, enter a hexadecimal digest for SHA-256 (64 characters) or SHA-512 (128 characters) and a fresh TOTP code, then submit. The portal converts the digest to Base64 and displays the resulting Base64 signature immediately.
+4. Under **Digest signing**, select a signing credential, enter a hexadecimal digest for SHA-256 (64 characters) or SHA-512 (128 characters) and a fresh TOTP code, then submit. The portal converts the digest to Base64, authorizes and signs it via CSC, and displays the saved Base64 signature in the signing history.
 
 To compute a hexadecimal digest locally, run:
 
@@ -25,16 +25,16 @@ Use the [OpenAPI contract](../api-service/openapi.yaml) and a Keycloak access to
 | `GET /v1/activation/totp` | Read enrollment status |
 | `POST /v1/activation/totp` | Start or resume pending enrollment and return the Base32 setup key |
 | `POST /v1/activation/totp/confirm` | Enable TOTP with a code |
-| `POST /v1/signatures/digest` | Sign a digest synchronously and return the Base64 signature |
 | `GET /v1/signatures/digest` | List the latest 50 requests for the caller |
 | `GET /v1/signatures/digest/{requestId}` | Read request status and signature |
-| `POST /v1/signatures/digest/{requestId}/approve` | Approve a legacy pending request with a code |
 
-For interactive signing, send a fresh six-digit TOTP in the `X-TOTP-Code` header. The signing body contains `credentialId`, `digest`, `hashAlgorithm` (`SHA-256` or `SHA-512`), and `signatureScheme`. The digest is standard Base64 for 32 or 64 prehashed bytes, respectively. Use `RSASSA-PKCS1-v1_5` for RSA keys and `ECDSA` for elliptic-curve keys. ECDSA signatures are encoded as an ASN.1 DER sequence before Base64 encoding. The response is `200 OK` with the Base64 signature in `signature`. Enrollment confirmation and legacy approval take a JSON object with a six-digit string `code`.
+For interactive signing, submit a fresh six-digit TOTP as an authentication object to CSC `credentials/authorize`. Use the returned SAD in `signatures/signHash`. See the [CSC digest profile](../api-service/README.md#csc-digest-signing) for the request format and OIDs. Enrollment confirmation takes a JSON object with a six-digit string `code`.
+
+The CSC digest profile reuses the enrolled authenticator and the same signer. The activation database stores only the SHA-256 hash of each SAD, together with its owner, client, credential, key, digest and expiration. PostgreSQL atomically consumes a matching SAD before the signing operation.
 
 ## Boundaries
 
-Legacy pending requests retain their original expiration. The approval service verifies ownership, rate-limits failed codes per account, and persists the accepted TOTP counter together with the signature result. The Key & Certificate Service validates the active credential and signs the prehashed digest. It exposes its test signer only to the activation service through a dedicated internal token. The service returns the signature after the result and TOTP counter commit.
+The approval service verifies ownership and rate-limits failed codes per account. CSC commits the TOTP counter with the SAD, then persists the signature result after the Key & Certificate Service validates the active credential and signs the prehashed digest. The test signer is reachable only from the activation service through a dedicated internal token. Historical requests retain their original expiration.
 
 Enrollment secrets are encrypted in PostgreSQL. This development flow supports initial enrollment without recovery or replacement. The local stack uses shared development infrastructure and test credentials. Qualified signing remains a separate integration with a qualified trust service provider.
 
@@ -66,7 +66,7 @@ WHERE issuer = 'https://auth.example.com/realms/signbird'
   AND credential_id = '0123456789abcdef0123456789abcdef';
 ```
 
-Omit `X-TOTP-Code` on `POST /v1/signatures/digest` to request automatic signing. A missing grant returns HTTP 403. Revocation prevents new attempts from being admitted. Requests already admitted can finish. Document signing and operations on keys and certificates continue to use their existing approval flows.
+For CSC, request a Keycloak token with the `service` scope and omit `authData` on `POST /csc/v2/credentials/authorize`. Pass the issued SAD to `POST /csc/v2/signatures/signHash`. An inactive or missing grant returns HTTP 403 at authorization. If a grant changes after authorization, its SAD cannot be used to sign. Revocation prevents new attempts from being admitted. Requests already admitted can finish. Document signing and operations on keys and certificates continue to use their existing approval flows.
 
 The `automatic_signing_audit` table records the verified identity, credential, request ID, timestamps, and outcome. The service records the attempt before invoking the signer and commits a successful outcome together with the signature history. A `STARTED` row can remain after a process interruption and represents an attempt with an unknown final outcome. Review those rows along with signer logs when investigating an interruption.
 
@@ -84,7 +84,7 @@ The service records approval, suspension and resumption in `automatic_signing_au
 
 ## Service account administration
 
-The Web Portal exposes **Service accounts** to users with the `signbird-admin` realm role. The activation service independently verifies that role. A managed account receives a single dedicated credential. The creation response contains the client secret and uses `Cache-Control: no-store`. SignBird stores the account, grant and creating administrator in PostgreSQL. Account listings contain only identifiers and credential metadata.
+The Web Portal exposes **Service accounts** to users with the `signbird-admin` realm role. The activation service independently verifies that role. A managed account receives a single dedicated credential. During provisioning, SignBird assigns the optional `service` scope if the realm has that OpenID Connect scope configured to appear in access tokens. Assign the scope manually to existing clients. The creation response contains the client secret and uses `Cache-Control: no-store`. SignBird stores the account, grant and creating administrator in PostgreSQL. Account listings contain only identifiers and credential metadata.
 
 ### Administer user OTP
 

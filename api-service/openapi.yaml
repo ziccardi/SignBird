@@ -5,6 +5,134 @@ info:
 security:
   - bearerAuth: []
 paths:
+  /csc/v2/info:
+    post:
+      operationId: cscInfo
+      summary: Discover the CSC digest signing profile
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CscInfoRequest'
+      responses:
+        '200':
+          description: Successful CSC response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscServiceInfo'
+        default:
+          description: CSC error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscError'
+  /csc/v2/credentials/list:
+    post:
+      operationId: cscListCredentials
+      summary: List signing credentials owned by the caller
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CscListRequest'
+      responses:
+        '200':
+          description: Successful CSC response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscCredentialList'
+        default:
+          description: CSC error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscError'
+  /csc/v2/credentials/info:
+    post:
+      operationId: cscCredentialInfo
+      summary: Get a signing credential owned by the caller
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CscCredentialInfoRequest'
+      responses:
+        '200':
+          description: Successful CSC response
+          headers:
+            X-SignBird-Key-Id:
+              description: Identifier of the SignBird key associated with the credential
+              schema:
+                type: string
+                pattern: '^[a-f0-9]{32}$'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscCredential'
+        default:
+          description: CSC error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscError'
+  /csc/v2/credentials/authorize:
+    post:
+      operationId: cscAuthorize
+      summary: Authorize one digest with a TOTP code or an active automatic signing grant
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CscAuthorizationRequest'
+      responses:
+        '200':
+          description: Successful CSC response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscAuthorization'
+        default:
+          description: CSC error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscError'
+  /csc/v2/signatures/signHash:
+    post:
+      operationId: cscSignHash
+      summary: Sign one previously authorized digest synchronously
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CscSignHashRequest'
+      responses:
+        '200':
+          description: Successful CSC response
+          headers:
+            X-SignBird-Request-Id:
+              description: Identifier of the persisted SignBird signature history entry
+              schema:
+                type: string
+                pattern: '^[a-f0-9]{32}$'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscSignatures'
+        default:
+          description: CSC error response
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CscError'
   /healthz:
     get:
       operationId: health
@@ -118,25 +246,6 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/CreatedServiceAccount'
-        default:
-          $ref: '#/components/responses/Error'
-  /v1/signing-credentials/{credentialId}/certificate:
-    get:
-      operationId: getSigningCredentialCertificate
-      summary: Read the public certificate for an explicitly authorized automatic signing credential
-      parameters:
-        - name: credentialId
-          in: path
-          required: true
-          schema:
-            type: string
-      responses:
-        '200':
-          description: Public certificate and chain
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SigningCredentialCertificate'
         default:
           $ref: '#/components/responses/Error'
   /v1/keys:
@@ -415,38 +524,6 @@ paths:
                   $ref: '#/components/schemas/SignatureRequest'
         default:
           $ref: '#/components/responses/Error'
-    post:
-      operationId: createDigestSignature
-      description: Requires a fresh TOTP code unless the authenticated service account has an explicit automatic signing grant for the credential.
-      parameters:
-        - name: X-TOTP-Code
-          in: header
-          required: false
-          description: Fresh six-digit authenticator code for interactive signing. Omit for an explicitly authorized service account.
-          schema:
-            type: string
-            pattern: '^[0-9]{6}$'
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/CreateDigestSignatureRequest'
-      responses:
-        '200':
-          description: Digest signed successfully
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SignedDigest'
-        '403':
-          description: Automatic signing is not authorized for this identity and credential.
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/Error'
-        default:
-          $ref: '#/components/responses/Error'
   /v1/signatures/digest/{requestId}:
     get:
       operationId: getDigestSignature
@@ -456,30 +533,6 @@ paths:
           required: true
           schema:
             type: string
-      responses:
-        '200':
-          description: Operation accepted
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/SignatureRequest'
-        default:
-          $ref: '#/components/responses/Error'
-  /v1/signatures/digest/{requestId}/approve:
-    post:
-      operationId: approveDigestSignature
-      parameters:
-        - name: requestId
-          in: path
-          required: true
-          schema:
-            type: string
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/TotpCode'
       responses:
         '200':
           description: Operation accepted
@@ -701,6 +754,162 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    CscInfoRequest:
+      type: object
+      properties:
+        lang: {type: string}
+    CscServiceInfo:
+      type: object
+      required: [specs, name, logo, region, lang, description, authType, oauth2Issuer, methods, supportedHashTypes, signAlgorithms, signature_formats, conformance_levels]
+      properties:
+        specs: {type: string}
+        name: {type: string}
+        logo: {type: string}
+        region: {type: string}
+        lang: {type: string}
+        description: {type: string}
+        authType: {type: array, items: {type: string}}
+        oauth2Issuer: {type: string}
+        methods: {type: array, items: {type: string}}
+        supportedHashTypes: {type: array, items: {type: string}}
+        signAlgorithms:
+          type: object
+          required: [algos]
+          properties:
+            algos: {type: array, items: {type: string}}
+        signature_formats:
+          type: object
+          required: [formats]
+          properties:
+            formats: {type: array, items: {type: string}}
+        conformance_levels: {type: array, items: {type: string}}
+    CscCredentialOptions:
+      type: object
+      properties:
+        certificates: {type: string, enum: [none, single, chain], default: single}
+        certInfo: {type: boolean}
+        authInfo: {type: boolean}
+        lang: {type: string}
+        clientData: {type: string}
+    CscListRequest:
+      allOf:
+        - $ref: '#/components/schemas/CscCredentialOptions'
+        - type: object
+          properties:
+            credentialInfo: {type: boolean}
+            onlyValid: {type: boolean}
+    CscCredentialInfoRequest:
+      allOf:
+        - $ref: '#/components/schemas/CscCredentialOptions'
+        - type: object
+          required: [credentialID]
+          properties:
+            credentialID: {type: string}
+    CscCredentialList:
+      type: object
+      required: [credentialIDs]
+      properties:
+        credentialIDs: {type: array, items: {type: string}}
+        credentialInfos:
+          type: array
+          items:
+            allOf:
+              - $ref: '#/components/schemas/CscCredential'
+              - type: object
+                required: [credentialID]
+                properties:
+                  credentialID: {type: string}
+        onlyValid: {type: boolean}
+    CscCredential:
+      type: object
+      required: [key, cert, auth, SCAL, multisign]
+      properties:
+        SCAL: {type: string, enum: ['2']}
+        multisign: {type: integer, enum: [1]}
+        lang: {type: string}
+        key:
+          type: object
+          required: [status, algo, len]
+          properties:
+            status: {type: string}
+            algo: {type: array, items: {type: string}}
+            len: {type: integer}
+            curve: {type: string}
+        cert:
+          type: object
+          properties:
+            certificates: {type: array, items: {type: string}}
+            issuerDN: {type: string}
+            subjectDN: {type: string}
+            serialNumber: {type: string}
+            validFrom: {type: string}
+            validTo: {type: string}
+            qcStatements: {type: array, items: {type: string}}
+        auth:
+          type: object
+          required: [mode]
+          properties:
+            mode: {type: string}
+            expression: {type: string}
+            objects:
+              type: array
+              items:
+                type: object
+                properties:
+                  id: {type: string}
+                  type: {type: string}
+                  format: {type: string}
+                  generator: {type: string}
+                  label: {type: string}
+    CscAuthorizationRequest:
+      type: object
+      required: [credentialID, numSignatures, hashes, hashAlgorithmOID]
+      properties:
+        credentialID: {type: string}
+        numSignatures: {type: integer, enum: [1]}
+        hashes: {type: array, minItems: 1, maxItems: 1, items: {type: string, format: byte}}
+        hashAlgorithmOID: {type: string}
+        authData:
+          description: A TOTP object for interactive approval. Omit for an active automatic signing grant.
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: object
+            required: [id, value]
+            properties:
+              id: {type: string, enum: [OTP]}
+              value: {type: string}
+        description: {type: string, maxLength: 500}
+        clientData: {type: string}
+    CscAuthorization:
+      type: object
+      required: [SAD, expiresIn]
+      properties:
+        SAD: {type: string}
+        expiresIn: {type: integer}
+    CscSignHashRequest:
+      type: object
+      required: [credentialID, SAD, hashes, signAlgo]
+      properties:
+        credentialID: {type: string}
+        SAD: {type: string}
+        hashes: {type: array, minItems: 1, maxItems: 1, items: {type: string, format: byte}}
+        hashAlgorithmOID: {type: string}
+        signAlgo: {type: string}
+        operationMode: {type: string, enum: [S]}
+        clientData: {type: string}
+    CscSignatures:
+      type: object
+      required: [signatures]
+      properties:
+        signatures: {type: array, items: {type: string, format: byte}}
+    CscError:
+      type: object
+      required: [error, error_description]
+      properties:
+        error: {type: string}
+        error_description: {type: string}
     AutomaticSigningAuthorization:
       type: object
       required: [grantId, clientId, credentialId, label, status]
@@ -801,19 +1010,6 @@ components:
           $ref: '#/components/schemas/ManagedServiceAccount'
         clientSecret:
           type: string
-    SigningCredentialCertificate:
-      type: object
-      required: [credentialId, keyId, certificatePem, chainPem]
-      properties:
-        credentialId:
-          type: string
-        keyId:
-          type: string
-        certificatePem:
-          type: string
-        chainPem:
-          type: string
-
     KeyCapability:
       type: object
       required: [algorithm, signatureScheme, hashAlgorithms]
@@ -982,20 +1178,6 @@ components:
     SignatureScheme:
       type: string
       enum: [RSASSA-PKCS1-v1_5, ECDSA]
-    CreateDigestSignatureRequest:
-      type: object
-      additionalProperties: false
-      required: [credentialId, digest, hashAlgorithm, signatureScheme]
-      properties:
-        credentialId:
-          type: string
-        digest:
-          type: string
-          description: Standard Base64 encoding of 32 prehashed bytes for SHA-256 or 64 for SHA-512
-        hashAlgorithm:
-          $ref: '#/components/schemas/HashAlgorithm'
-        signatureScheme:
-          $ref: '#/components/schemas/SignatureScheme'
     SignatureRequest:
       type: object
       required: [requestId, credentialId, keyId, digest, hashAlgorithm, signatureScheme, expiresAt, status]
@@ -1020,17 +1202,7 @@ components:
           enum: [PENDING, SIGNED, EXPIRED]
         signature:
           type: string
-          description: Standard Base64 signature. ECDSA signatures use ASN.1 DER, present after approval
-
-    SignedDigest:
-      allOf:
-        - $ref: '#/components/schemas/SignatureRequest'
-        - type: object
-          required: [signature]
-          properties:
-            signature:
-              type: string
-              description: Standard Base64 signature. ECDSA signatures use ASN.1 DER
+          description: Standard Base64 signature. ECDSA signatures use ASN.1 DER. Present for completed signatures.
 
     UpdateTsaSettings:
       type: object

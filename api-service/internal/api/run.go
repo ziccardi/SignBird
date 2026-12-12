@@ -21,7 +21,13 @@ func Run() {
 	if len(secret) < 32 {
 		log.Fatal("SIGNBIRD_INTERNAL_TOKEN must contain at least 32 characters")
 	}
-	service := &apiService{upstream: keyServiceProxy(secret)}
+	service := &apiService{upstream: keyServiceProxy(secret), cscIssuer: issuer, cscRegion: os.Getenv("SIGNBIRD_CSC_REGION"), cscLogoURL: os.Getenv("SIGNBIRD_CSC_LOGO_URL")}
+	if service.cscRegion == "" {
+		service.cscRegion = "IT"
+	}
+	if service.cscLogoURL == "" {
+		service.cscLogoURL = "http://127.0.0.1:8080" + cscLogoPath
+	}
 	if activationToken := os.Getenv("SIGNBIRD_ACTIVATION_API_TOKEN"); activationToken != "" {
 		if len(activationToken) < 32 || activationToken == secret {
 			log.Fatal("activation API token must be distinct and at least 32 characters")
@@ -54,7 +60,12 @@ func Run() {
 		WriteTimeout:      30 * time.Second,
 		IdleTimeout:       60 * time.Second,
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Method == http.MethodGet && r.URL.Path == "/healthz" {
+			if r.Method == http.MethodGet && r.URL.Path == cscLogoPath {
+				serveCSCLogo(w, r)
+				return
+			}
+			if (r.Method == http.MethodGet && r.URL.Path == "/healthz") ||
+				(r.Method == http.MethodPost && r.URL.Path == "/csc/v2/info") {
 				handler.ServeHTTP(w, r)
 				return
 			}
@@ -96,6 +107,15 @@ func authenticate(verifier *oidc.IDTokenVerifier, next http.Handler) http.Handle
 					return
 				}
 			}
+		}
+		if strings.HasPrefix(r.URL.Path, "/csc/v2/") {
+			if len(parts) != 0 && (len(parts) != 2 || !strings.EqualFold(parts[0], "Bearer")) {
+				writeCSCError(w, http.StatusBadRequest, "invalid_request", "Malformed authorization header")
+				return
+			}
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			writeCSCError(w, http.StatusUnauthorized, "invalid_token", "Invalid or missing access token")
+			return
 		}
 		w.Header().Set("WWW-Authenticate", "Bearer")
 		writeJSON(w, http.StatusUnauthorized, Error{Message: "Invalid or missing access token"})

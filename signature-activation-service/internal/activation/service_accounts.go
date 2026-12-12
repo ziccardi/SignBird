@@ -154,6 +154,10 @@ func (s *service) createServiceAccount(w http.ResponseWriter, r *http.Request) {
 		provisioningError(w, err)
 		return
 	}
+	if err := k.assignCSCServiceScope(ctx, token, id); err != nil {
+		provisioningError(w, err)
+		return
+	}
 	subject, err := k.subject(ctx, token, id)
 	if err != nil {
 		provisioningError(w, err)

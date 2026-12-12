@@ -88,7 +88,9 @@ func Run() {
 			return authenticate(documentToken, verifier, next)
 		})
 	}
-	mux.Handle("/v1/", authenticate(apiToken, verifier, s.routes()))
+	protected := authenticate(apiToken, verifier, s.routes())
+	mux.Handle("/v1/", protected)
+	mux.Handle("/csc/v2/", protected)
 	server := &http.Server{
 		Addr: "127.0.0.1:8082", Handler: mux,
 		ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 10 * time.Second,
@@ -115,18 +117,29 @@ func authenticate(secret string, verifier *oidc.IDTokenVerifier, next http.Handl
 			if err == nil && token.Subject != "" {
 				var claims struct {
 					Type        string `json:"typ"`
+					Scope       string `json:"scope"`
 					ClientID    string `json:"azp"`
 					RealmAccess struct {
 						Roles []string `json:"roles"`
 					} `json:"realm_access"`
 				}
 				if token.Claims(&claims) == nil && claims.Type == "Bearer" {
+					if strings.HasPrefix(r.URL.Path, "/csc/v2/") && !slices.Contains(strings.Fields(claims.Scope), "service") {
+						w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="service"`)
+						cscError(w, http.StatusForbidden, "insufficient_scope", "The CSC service scope is required")
+						return
+					}
 					ctx, cancel := context.WithTimeout(r.Context(), 20*time.Second)
 					defer cancel()
 					next.ServeHTTP(w, r.WithContext(context.WithValue(ctx, actorKey{}, actor{issuer: token.Issuer, subject: token.Subject, clientID: claims.ClientID, admin: slices.Contains(claims.RealmAccess.Roles, "signbird-admin")})))
 					return
 				}
 			}
+		}
+		if strings.HasPrefix(r.URL.Path, "/csc/v2/") {
+			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
+			cscError(w, http.StatusUnauthorized, "invalid_token", "Invalid service or user credentials")
+			return
 		}
 		fail(w, http.StatusUnauthorized, "Invalid service or user credentials")
 	})

@@ -121,6 +121,7 @@ services:
         condition: service_healthy
     environment:
       <<: *service-env
+      SIGNBIRD_CSC_LOGO_URL: ${SIGNBIRD_CSC_LOGO_URL:-http://127.0.0.1:5173/csc/logo.png}
       SIGNBIRD_DOCUMENT_GATEWAY_TOKEN: signbird-local-document-gateway-0001
       SIGNBIRD_ACTIVATION_API_TOKEN: signbird-local-only-activation-api-0001
     volumes:

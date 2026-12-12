@@ -3,6 +3,7 @@ package api
 import (
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 )
 
@@ -44,22 +45,59 @@ func TestMissingToken(t *testing.T) {
 	}
 }
 
-func TestSynchronousDigestRouteForwardsOptionalTOTP(t *testing.T) {
-	for _, code := range []string{"", "012345"} {
-		service := &apiService{activation: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			if r.Header.Get("X-TOTP-Code") != code {
-				t.Fatal("TOTP header was changed")
-			}
-			w.WriteHeader(http.StatusOK)
-		})}
-		request := httptest.NewRequest(http.MethodPost, "/v1/signatures/digest", nil)
-		if code != "" {
-			request.Header.Set("X-TOTP-Code", code)
-		}
+func TestRetiredDigestRoutesAndHistory(t *testing.T) {
+	handler := Handler(&apiService{activation: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusAccepted)
+	})})
+	for _, test := range []struct {
+		method, path string
+		want         int
+	}{
+		{http.MethodPost, "/v1/signatures/digest", http.StatusMethodNotAllowed},
+		{http.MethodPost, "/v1/signatures/digest/id/approve", http.StatusNotFound},
+		{http.MethodGet, "/v1/signing-credentials/id/certificate", http.StatusNotFound},
+		{http.MethodGet, "/v1/signatures/digest", http.StatusAccepted},
+		{http.MethodGet, "/v1/signatures/digest/id", http.StatusAccepted},
+	} {
 		response := httptest.NewRecorder()
-		Handler(service).ServeHTTP(response, request)
-		if response.Code != http.StatusOK {
-			t.Fatalf("got %d, want 200", response.Code)
+		handler.ServeHTTP(response, httptest.NewRequest(test.method, test.path, nil))
+		if response.Code != test.want {
+			t.Errorf("%s %s returned %d, want %d", test.method, test.path, response.Code, test.want)
 		}
+	}
+}
+
+func TestCSCDigestRoutes(t *testing.T) {
+	service := &apiService{
+		cscIssuer:  "https://auth.example.test/realms/signbird",
+		cscRegion:  "IT",
+		cscLogoURL: "https://sign.example.test/csc/logo.png",
+		activation: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			if r.Header.Get("Authorization") != "Bearer test-token" {
+				t.Fatal("access token was not forwarded")
+			}
+			w.WriteHeader(http.StatusAccepted)
+		}),
+	}
+	handler := Handler(service)
+	info := httptest.NewRecorder()
+	handler.ServeHTTP(info, httptest.NewRequest(http.MethodPost, "/csc/v2/info", nil))
+	if info.Code != http.StatusOK || !strings.Contains(info.Body.String(), "signatures/signHash") {
+		t.Fatalf("CSC discovery returned %d: %s", info.Code, info.Body.String())
+	}
+
+	for _, path := range []string{"credentials/list", "credentials/info", "credentials/authorize", "signatures/signHash"} {
+		request := httptest.NewRequest(http.MethodPost, "/csc/v2/"+path, nil)
+		request.Header.Set("Authorization", "Bearer test-token")
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Code != http.StatusAccepted {
+			t.Fatalf("%s was not routed to activation: %d", path, response.Code)
+		}
+	}
+	response := httptest.NewRecorder()
+	authenticate(nil, handler).ServeHTTP(response, httptest.NewRequest(http.MethodPost, "/csc/v2/signatures/signHash", nil))
+	if response.Code != http.StatusUnauthorized || !strings.Contains(response.Body.String(), `"error":"invalid_token"`) {
+		t.Fatalf("CSC authentication returned %d: %s", response.Code, response.Body.String())
 	}
 }
