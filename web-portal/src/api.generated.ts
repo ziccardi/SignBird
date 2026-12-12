@@ -20,6 +20,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/admin/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** List Keycloak users and their SignBird OTP status as an administrator */
+        get: operations["listAdminUsers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/admin/users/{userId}/otp": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Remove the user's SignBird OTP enrollment as an administrator */
+        delete: operations["resetAdminUserOtp"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/admin/service-accounts": {
         parameters: {
             query?: never;
@@ -363,6 +397,16 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        AdminUserPage: {
+            users: components["schemas"]["AdminUser"][];
+            nextOffset?: number;
+        };
+        AdminUser: {
+            id: string;
+            username: string;
+            /** @enum {string} */
+            otpStatus: "NOT_SET_UP" | "PENDING" | "ENABLED";
+        };
         DedicatedSigningCredential: {
             credentialId: string;
             keyId: string;
@@ -602,6 +646,50 @@ export interface operations {
                 };
                 content?: never;
             };
+        };
+    };
+    listAdminUsers: {
+        parameters: {
+            query?: {
+                offset?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of up to 50 users */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdminUserPage"];
+                };
+            };
+            default: components["responses"]["Error"];
+        };
+    };
+    resetAdminUserOtp: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                userId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The user can set up SignBird OTP again */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            default: components["responses"]["Error"];
         };
     };
     listServiceAccounts: {

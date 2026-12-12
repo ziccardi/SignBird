@@ -14,11 +14,13 @@ import (
 	"time"
 )
 
+var errKeycloakNotFound = errors.New("Keycloak resource not found")
+
 var errClientExists = errors.New("Keycloak client already exists")
 
 type keycloakProvisioner struct {
-	issuer, audience, clientsURL, clientID, secret string
-	client                                         http.Client
+	issuer, audience, clientsURL, usersURL, clientID, secret string
+	client                                                   http.Client
 }
 
 func newKeycloakProvisioner(issuer, audience, clientID, secret string) (*keycloakProvisioner, error) {
@@ -38,6 +40,7 @@ func newKeycloakProvisioner(issuer, audience, clientID, secret string) (*keycloa
 	u.Path, u.RawPath = prefix, ""
 	return &keycloakProvisioner{
 		issuer: strings.TrimRight(issuer, "/"), audience: audience, clientID: clientID, secret: secret,
+		usersURL:   u.JoinPath("admin", "realms", realm, "users").String(),
 		clientsURL: u.JoinPath("admin", "realms", realm, "clients").String(),
 		client: http.Client{Timeout: 5 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error {
 			return http.ErrUseLastResponse
@@ -119,6 +122,9 @@ func (k *keycloakProvisioner) send(r *http.Request, status int, result any) erro
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusConflict && r.Method == http.MethodPost {
 		return errClientExists
+	}
+	if resp.StatusCode == http.StatusNotFound {
+		return errKeycloakNotFound
 	}
 	if resp.StatusCode != status {
 		return fmt.Errorf("Keycloak returned HTTP %d", resp.StatusCode)

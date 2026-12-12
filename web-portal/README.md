@@ -57,3 +57,5 @@ Regenerate the TypeScript types whenever `../api-service/openapi.yaml` changes. 
 ## License
 
 SignBird source code is licensed under [Apache License 2.0](../LICENSE).
+
+Administrators can list realm users and reset their SignBird OTP enrollment from **Users**. See the [user administration setup](../signature-activation-service/README.md#administer-user-otp).

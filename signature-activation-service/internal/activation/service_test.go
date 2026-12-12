@@ -222,6 +222,14 @@ func TestApprovalLifecycle(t *testing.T) {
 			w.WriteHeader(http.StatusCreated)
 		case r.URL.Path == "/admin/realms/test/clients/"+provisionedID+"/service-account-user":
 			reply(w, 200, map[string]string{"id": "job"})
+		case r.URL.Path == "/admin/realms/test/users":
+			reply(w, 200, []directoryUser{
+				{ID: "alice", Username: "alice"}, {ID: "bob", Username: "bob"},
+			})
+		case r.URL.Path == "/admin/realms/test/users/alice":
+			reply(w, 200, directoryUser{ID: "alice", Username: "alice"})
+		case r.URL.Path == "/admin/realms/test/users/missing":
+			w.WriteHeader(http.StatusNotFound)
 		default:
 			t.Errorf("unexpected Keycloak request %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -255,6 +263,48 @@ func TestApprovalLifecycle(t *testing.T) {
 		t.Fatal("expected one delegated signature")
 	}
 	tokenIssuer = "issuer"
+
+	const usersPath = "/v1/admin/users"
+	const resetPath = usersPath + "/alice/otp"
+	call("alice", "GET", usersPath, "", 403)
+	call("alice", "DELETE", resetPath, "", 403)
+	call("admin", "DELETE", usersPath+"/missing/otp", "", 404)
+
+	tokenIssuer = s.provisioner.issuer
+	var first, second map[string]string
+	read(call("alice", "POST", "/v1/activation/totp", "", 200), &first)
+	var page struct{ Users []adminUser }
+	read(call("admin", "GET", usersPath, "", 200), &page)
+	if len(page.Users) != 2 || page.Users[0].OTPStatus != "PENDING" || page.Users[1].OTPStatus != "NOT_SET_UP" {
+		t.Fatalf("unexpected directory OTP statuses: %+v", page.Users)
+	}
+	firstSeed, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(first["secret"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	firstCode := otp(firstSeed, time.Now().Unix()/30)
+	call("alice", "POST", "/v1/activation/totp/confirm", body(firstCode), 200)
+	const savedID = "00000000000000000000000000000004"
+	if _, err := pool.Exec(ctx, `INSERT INTO signature_requests (request_id,issuer,subject,credential_id,key_id,digest,expires_at,signature)
+		SELECT $1,$2,'alice',credential_id,key_id,digest,now(),signature
+		FROM signature_requests WHERE request_id=$3`, savedID, tokenIssuer, result.ID); err != nil {
+		t.Fatal(err)
+	}
+	call("admin", "DELETE", resetPath, "", 204)
+	call("admin", "DELETE", resetPath, "", 204)
+	call("alice", "POST", "/v1/activation/totp/confirm", body(firstCode), 409)
+	call("alice", "GET", path+"/"+savedID, "", 200)
+	read(call("alice", "POST", "/v1/activation/totp", "", 200), &second)
+	if first["secret"] == "" || second["secret"] == "" || first["secret"] == second["secret"] {
+		t.Fatal("OTP reset did not issue a fresh seed")
+	}
+	var resets int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM otp_reset_audit
+		WHERE issuer=$1 AND subject='alice' AND admin_subject='admin'`, tokenIssuer).Scan(&resets); err != nil || resets != 1 {
+		t.Fatalf("expected one recorded reset, got %d: %v", resets, err)
+	}
+	tokenIssuer = "issuer"
+	call("alice", "GET", detailPath, "", 200)
 
 	const expiredID = "00000000000000000000000000000003"
 	if _, err := pool.Exec(ctx, `INSERT INTO signature_requests (request_id,issuer,subject,credential_id,key_id,digest,expires_at)
