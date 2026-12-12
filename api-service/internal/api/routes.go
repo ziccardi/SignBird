@@ -8,6 +8,8 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+
+	openapi_types "github.com/oapi-codegen/runtime/types"
 )
 
 type apiService struct {
@@ -188,5 +190,13 @@ func (s *apiService) ListAdminUsers(w http.ResponseWriter, r *http.Request, _ Li
 }
 
 func (s *apiService) ResetAdminUserOtp(w http.ResponseWriter, r *http.Request, _ string) {
+	s.forwardActivation(w, r)
+}
+
+func (s *apiService) ListAutomaticSigningAuthorizations(w http.ResponseWriter, r *http.Request) {
+	s.forwardActivation(w, r)
+}
+
+func (s *apiService) UpdateAutomaticSigningAuthorization(w http.ResponseWriter, r *http.Request, _ openapi_types.UUID) {
 	s.forwardActivation(w, r)
 }

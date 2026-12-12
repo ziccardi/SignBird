@@ -26,6 +26,13 @@ const (
 	AdminUserOtpStatusPENDING  AdminUserOtpStatus = "PENDING"
 )
 
+// Defines values for AutomaticSigningAuthorizationStatus.
+const (
+	AutomaticSigningAuthorizationStatusACTIVE    AutomaticSigningAuthorizationStatus = "ACTIVE"
+	AutomaticSigningAuthorizationStatusPENDING   AutomaticSigningAuthorizationStatus = "PENDING"
+	AutomaticSigningAuthorizationStatusSUSPENDED AutomaticSigningAuthorizationStatus = "SUSPENDED"
+)
+
 // Defines values for CreateKeyRequestKeystoreId.
 const (
 	Pkcs12Test CreateKeyRequestKeystoreId = "pkcs12-test"
@@ -39,7 +46,7 @@ const (
 
 // Defines values for KeyStatus.
 const (
-	ACTIVE KeyStatus = "ACTIVE"
+	KeyStatusACTIVE KeyStatus = "ACTIVE"
 )
 
 // Defines values for KeyAlgorithm.
@@ -80,9 +87,15 @@ const (
 
 // Defines values for SignedDigestStatus.
 const (
-	SignedDigestStatusEXPIRED SignedDigestStatus = "EXPIRED"
-	SignedDigestStatusPENDING SignedDigestStatus = "PENDING"
-	SignedDigestStatusSIGNED  SignedDigestStatus = "SIGNED"
+	EXPIRED SignedDigestStatus = "EXPIRED"
+	PENDING SignedDigestStatus = "PENDING"
+	SIGNED  SignedDigestStatus = "SIGNED"
+)
+
+// Defines values for UpdateAutomaticSigningAuthorizationStatus.
+const (
+	UpdateAutomaticSigningAuthorizationStatusACTIVE    UpdateAutomaticSigningAuthorizationStatus = "ACTIVE"
+	UpdateAutomaticSigningAuthorizationStatusSUSPENDED UpdateAutomaticSigningAuthorizationStatus = "SUSPENDED"
 )
 
 // AdminUser defines model for AdminUser.
@@ -103,6 +116,18 @@ type AdminUserPage struct {
 
 // Alias Optional display name. An empty string clears the alias.
 type Alias = string
+
+// AutomaticSigningAuthorization defines model for AutomaticSigningAuthorization.
+type AutomaticSigningAuthorization struct {
+	ClientId     string                              `json:"clientId"`
+	CredentialId string                              `json:"credentialId"`
+	GrantId      openapi_types.UUID                  `json:"grantId"`
+	Label        string                              `json:"label"`
+	Status       AutomaticSigningAuthorizationStatus `json:"status"`
+}
+
+// AutomaticSigningAuthorizationStatus defines model for AutomaticSigningAuthorization.Status.
+type AutomaticSigningAuthorizationStatus string
 
 // Certificate defines model for Certificate.
 type Certificate struct {
@@ -386,6 +411,16 @@ type UpdateAliasRequest struct {
 	Alias Alias `json:"alias"`
 }
 
+// UpdateAutomaticSigningAuthorization defines model for UpdateAutomaticSigningAuthorization.
+type UpdateAutomaticSigningAuthorization struct {
+	// Code Fresh owner TOTP required for approval or resumption.
+	Code   *string                                   `json:"code,omitempty"`
+	Status UpdateAutomaticSigningAuthorizationStatus `json:"status"`
+}
+
+// UpdateAutomaticSigningAuthorizationStatus defines model for UpdateAutomaticSigningAuthorization.Status.
+type UpdateAutomaticSigningAuthorizationStatus string
+
 // UpdateTsaSettings defines model for UpdateTsaSettings.
 type UpdateTsaSettings struct {
 	// Url An authorized TSA URL, or an empty string to restore the deployment default
@@ -475,6 +510,9 @@ type ConfirmTotpEnrollmentJSONRequestBody = TotpCode
 // CreateServiceAccountJSONRequestBody defines body for CreateServiceAccount for application/json ContentType.
 type CreateServiceAccountJSONRequestBody = CreateServiceAccountRequest
 
+// UpdateAutomaticSigningAuthorizationJSONRequestBody defines body for UpdateAutomaticSigningAuthorization for application/json ContentType.
+type UpdateAutomaticSigningAuthorizationJSONRequestBody = UpdateAutomaticSigningAuthorization
+
 // IssueCertificateJSONRequestBody defines body for IssueCertificate for application/json ContentType.
 type IssueCertificateJSONRequestBody = IssueCertificateRequest
 
@@ -537,6 +575,12 @@ type ServerInterface interface {
 	// Remove the user's SignBird OTP enrollment as an administrator
 	// (DELETE /v1/admin/users/{userId}/otp)
 	ResetAdminUserOtp(w http.ResponseWriter, r *http.Request, userId string)
+	// List automatic signing grants for credentials owned by the caller
+	// (GET /v1/automatic-signing/authorizations)
+	ListAutomaticSigningAuthorizations(w http.ResponseWriter, r *http.Request)
+	// Approve, suspend, or resume automatic signing as the credential owner
+	// (PUT /v1/automatic-signing/authorizations/{grantId})
+	UpdateAutomaticSigningAuthorization(w http.ResponseWriter, r *http.Request, grantId openapi_types.UUID)
 
 	// (POST /v1/certificates)
 	IssueCertificate(w http.ResponseWriter, r *http.Request, params IssueCertificateParams)
@@ -783,6 +827,57 @@ func (siw *ServerInterfaceWrapper) ResetAdminUserOtp(w http.ResponseWriter, r *h
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.ResetAdminUserOtp(w, r, userId)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// ListAutomaticSigningAuthorizations operation middleware
+func (siw *ServerInterfaceWrapper) ListAutomaticSigningAuthorizations(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.ListAutomaticSigningAuthorizations(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// UpdateAutomaticSigningAuthorization operation middleware
+func (siw *ServerInterfaceWrapper) UpdateAutomaticSigningAuthorization(w http.ResponseWriter, r *http.Request) {
+
+	var err error
+
+	// ------------- Path parameter "grantId" -------------
+	var grantId openapi_types.UUID
+
+	err = runtime.BindStyledParameterWithOptions("simple", "grantId", r.PathValue("grantId"), &grantId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
+	if err != nil {
+		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "grantId", Err: err})
+		return
+	}
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.UpdateAutomaticSigningAuthorization(w, r, grantId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1745,6 +1840,8 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("POST "+options.BaseURL+"/v1/admin/service-accounts", wrapper.CreateServiceAccount)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/admin/users", wrapper.ListAdminUsers)
 	m.HandleFunc("DELETE "+options.BaseURL+"/v1/admin/users/{userId}/otp", wrapper.ResetAdminUserOtp)
+	m.HandleFunc("GET "+options.BaseURL+"/v1/automatic-signing/authorizations", wrapper.ListAutomaticSigningAuthorizations)
+	m.HandleFunc("PUT "+options.BaseURL+"/v1/automatic-signing/authorizations/{grantId}", wrapper.UpdateAutomaticSigningAuthorization)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/certificates", wrapper.IssueCertificate)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/keys", wrapper.ListKeys)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/keys", wrapper.CreateKey)

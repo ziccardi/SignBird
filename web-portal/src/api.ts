@@ -21,7 +21,12 @@ export interface DocumentService {
 
 export type SignatureRequest = components['schemas']['SignatureRequest']
 
+export type AutomaticSigningAuthorization = components['schemas']['AutomaticSigningAuthorization']
+export type AuthorizationUpdate = components['schemas']['UpdateAutomaticSigningAuthorization']
+
 export interface ActivationService {
+  listAuthorizations(): Promise<AutomaticSigningAuthorization[]>
+  updateAuthorization(grantId: string, input: AuthorizationUpdate): Promise<AutomaticSigningAuthorization>
   status(): Promise<{ enabled: boolean }>
   enroll(): Promise<{ secret: string }>
   confirm(code: string): Promise<{ enabled: boolean }>
@@ -167,6 +172,14 @@ export function connectApi(getToken: () => Promise<string>, isAdministrator = fa
       },
     },
     activation: {
+      async listAuthorizations() {
+        return read(await client.GET('/v1/automatic-signing/authorizations', { cache: 'no-store' }))
+      },
+      async updateAuthorization(grantId, input) {
+        return read(await client.PUT('/v1/automatic-signing/authorizations/{grantId}', {
+          params: { path: { grantId } }, body: input, cache: 'no-store',
+        }))
+      },
       async status() {
         return read(await client.GET('/v1/activation/totp'))
       },

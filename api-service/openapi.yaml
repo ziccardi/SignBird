@@ -12,6 +12,47 @@ paths:
       responses:
         '204':
           description: Service is running
+  /v1/automatic-signing/authorizations:
+    get:
+      operationId: listAutomaticSigningAuthorizations
+      summary: List automatic signing grants for credentials owned by the caller
+      responses:
+        '200':
+          description: The caller's automatic signing authorizations
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/AutomaticSigningAuthorization'
+        default:
+          $ref: '#/components/responses/Error'
+  /v1/automatic-signing/authorizations/{grantId}:
+    put:
+      operationId: updateAutomaticSigningAuthorization
+      summary: Approve, suspend, or resume automatic signing as the credential owner
+      parameters:
+        - name: grantId
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/UpdateAutomaticSigningAuthorization'
+      responses:
+        '200':
+          description: Current authorization state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomaticSigningAuthorization'
+        default:
+          $ref: '#/components/responses/Error'
   /v1/admin/users:
     get:
       operationId: listAdminUsers
@@ -660,6 +701,35 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    AutomaticSigningAuthorization:
+      type: object
+      required: [grantId, clientId, credentialId, label, status]
+      properties:
+        grantId:
+          type: string
+          format: uuid
+        clientId:
+          type: string
+        credentialId:
+          type: string
+        label:
+          type: string
+        status:
+          type: string
+          enum: [PENDING, ACTIVE, SUSPENDED]
+    UpdateAutomaticSigningAuthorization:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [ACTIVE, SUSPENDED]
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+          description: Fresh owner TOTP required for approval or resumption.
+
     AdminUserPage:
       type: object
       required: [users]
