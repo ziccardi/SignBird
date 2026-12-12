@@ -7,20 +7,18 @@ import (
 	"crypto/rand"
 	"encoding/base32"
 	"encoding/base64"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"regexp"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
-
-var digestSizes = map[string]int{"SHA-256": 32, "SHA-512": 64}
 
 var identifier = regexp.MustCompile("^[a-f0-9]{32}$")
 var sixDigits = regexp.MustCompile("^[0-9]{6}$")
@@ -63,20 +61,21 @@ func scanRequest(row scanner) (signatureRequest, error) {
 
 func (s *service) routes() http.Handler {
 	mux := http.NewServeMux()
+	s.cscRoutes(mux)
 	mux.HandleFunc("GET /v1/automatic-signing/authorizations", s.listAuthorizations)
 	mux.HandleFunc("PUT /v1/automatic-signing/authorizations/{grantId}", s.updateAuthorization)
 	mux.HandleFunc("GET /v1/admin/users", s.listAdminUsers)
 	mux.HandleFunc("DELETE /v1/admin/users/{userId}/otp", s.resetAdminUserOTP)
 	mux.HandleFunc("GET /v1/admin/service-accounts", s.listServiceAccounts)
 	mux.HandleFunc("POST /v1/admin/service-accounts", s.createServiceAccount)
-	mux.HandleFunc("GET /v1/signing-credentials/{credentialId}/certificate", s.getAutomaticCertificate)
+
 	mux.HandleFunc("GET /v1/activation/totp", s.totpStatus)
 	mux.HandleFunc("POST /v1/activation/totp", s.enroll)
 	mux.HandleFunc("POST /v1/activation/totp/confirm", s.confirm)
-	mux.HandleFunc("POST /v1/signatures/digest", s.create)
+
 	mux.HandleFunc("GET /v1/signatures/digest", s.list)
 	mux.HandleFunc("GET /v1/signatures/digest/{requestId}", s.detail)
-	mux.HandleFunc("POST /v1/signatures/digest/{requestId}/approve", s.approve)
+
 	return mux
 }
 
@@ -138,6 +137,16 @@ func (s *service) enroll(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *service) verifyCode(w http.ResponseWriter, r *http.Request, tx pgx.Tx, code string, confirm bool) bool {
+	return s.verifyCodeWith(r, tx, code, confirm, func(status int, message string, err error) {
+		if err != nil {
+			unexpected(w, err)
+			return
+		}
+		fail(w, status, message)
+	})
+}
+
+func (s *service) verifyCodeWith(r *http.Request, tx pgx.Tx, code string, confirm bool, onError func(int, string, error)) bool {
 	ctx := r.Context()
 	a := currentActor(r)
 	var encrypted []byte
@@ -149,16 +158,16 @@ func (s *service) verifyCode(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 		FROM activation_accounts WHERE issuer=$1 AND subject=$2 FOR UPDATE`, a.issuer, a.subject).Scan(&encrypted, &enabled, &last, &failures, &window)
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
-		fail(w, http.StatusConflict, "TOTP enrollment is required")
+		onError(http.StatusConflict, "TOTP enrollment is required", nil)
 		return false
 	case err != nil:
-		unexpected(w, err)
+		onError(http.StatusInternalServerError, "Activation operation failed", err)
 		return false
 	case confirm && enabled:
-		fail(w, http.StatusConflict, "TOTP is already enabled")
+		onError(http.StatusConflict, "TOTP is already enabled", nil)
 		return false
 	case !confirm && !enabled:
-		fail(w, http.StatusConflict, "TOTP enrollment is required")
+		onError(http.StatusConflict, "TOTP enrollment is required", nil)
 		return false
 	}
 
@@ -167,12 +176,12 @@ func (s *service) verifyCode(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 		window, failures = now, 0
 	}
 	if failures >= 5 {
-		fail(w, http.StatusTooManyRequests, "Too many attempts. Try again later")
+		onError(http.StatusTooManyRequests, "Too many attempts. Try again later", nil)
 		return false
 	}
 	seed, err := s.box.Open(nil, nil, encrypted, a.additionalData())
 	if err != nil {
-		unexpected(w, err)
+		onError(http.StatusInternalServerError, "Activation operation failed", err)
 		return false
 	}
 	counter, ok := matchOTP(seed, code, now, last)
@@ -185,17 +194,17 @@ func (s *service) verifyCode(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 			err = tx.Commit(ctx)
 		}
 		if err != nil {
-			unexpected(w, err)
+			onError(http.StatusInternalServerError, "Activation operation failed", err)
 			return false
 		}
-		fail(w, http.StatusBadRequest, "Invalid or already used TOTP code")
+		onError(http.StatusBadRequest, "Invalid or already used TOTP code", nil)
 		return false
 	}
 
 	_, err = tx.Exec(ctx, `UPDATE activation_accounts SET enabled=true, last_counter=$3, failures=0
 		WHERE issuer=$1 AND subject=$2`, a.issuer, a.subject, counter)
 	if err != nil {
-		unexpected(w, err)
+		onError(http.StatusInternalServerError, "Activation operation failed", err)
 		return false
 	}
 	return true
@@ -244,79 +253,6 @@ func (s *service) consumeCode(w http.ResponseWriter, r *http.Request, enrollment
 	reply(w, http.StatusOK, map[string]bool{"enabled": true})
 }
 
-func (s *service) create(w http.ResponseWriter, r *http.Request) {
-	var input struct {
-		CredentialID    string `json:"credentialId"`
-		Digest          string `json:"digest"`
-		HashAlgorithm   string `json:"hashAlgorithm"`
-		SignatureScheme string `json:"signatureScheme"`
-	}
-	if !decode(w, r, &input) {
-		return
-	}
-	digest, err := base64.StdEncoding.Strict().DecodeString(input.Digest)
-	size, supported := digestSizes[input.HashAlgorithm]
-	if err != nil || !supported || len(digest) != size || base64.StdEncoding.EncodeToString(digest) != input.Digest ||
-		!identifier.MatchString(input.CredentialID) || (input.SignatureScheme != "RSASSA-PKCS1-v1_5" && input.SignatureScheme != "ECDSA") {
-		fail(w, http.StatusBadRequest, "Expected a credential, a Base64 digest matching the hash algorithm, and a supported signature scheme")
-		return
-	}
-	codes := r.Header.Values("X-TOTP-Code")
-	if len(codes) == 0 {
-		s.createAutomatic(w, r, signatureRequest{
-			CredentialID: input.CredentialID, Digest: input.Digest,
-			HashAlgorithm: input.HashAlgorithm, SignatureScheme: input.SignatureScheme,
-		})
-		return
-	}
-	if len(codes) != 1 || !sixDigits.MatchString(codes[0]) {
-		fail(w, http.StatusBadRequest, "A six-digit X-TOTP-Code is required")
-		return
-	}
-
-	ctx := r.Context()
-	a := currentActor(r)
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		unexpected(w, err)
-		return
-	}
-	defer tx.Rollback(ctx)
-	if !s.verifyCode(w, r, tx, codes[0], false) {
-		return
-	}
-	var credential signerResponse
-	if err := s.signer.call(r, http.MethodGet, input.CredentialID, nil, &credential); err != nil {
-		signerError(w, err)
-		return
-	}
-	if credential.SignatureScheme != input.SignatureScheme {
-		fail(w, http.StatusBadRequest, "Signature scheme does not match the credential key")
-		return
-	}
-	item := signatureRequest{
-		CredentialID: input.CredentialID, KeyID: credential.KeyID, Digest: input.Digest,
-		HashAlgorithm: input.HashAlgorithm, SignatureScheme: input.SignatureScheme,
-	}
-	if !s.signRequest(w, r, &item, automaticOwner{}) {
-		return
-	}
-	id := make([]byte, 16)
-	rand.Read(id)
-	item, err = scanRequest(tx.QueryRow(ctx, `INSERT INTO signature_requests
-		(request_id,issuer,subject,credential_id,key_id,digest,expires_at,signature,hash_algorithm,signature_scheme)
-		VALUES ($1,$2,$3,$4,$5,$6,now(),$7,$8,$9) RETURNING `+requestColumns,
-		hex.EncodeToString(id), a.issuer, a.subject, item.CredentialID, item.KeyID, item.Digest, item.Signature, item.HashAlgorithm, item.SignatureScheme))
-	if err == nil {
-		err = tx.Commit(ctx)
-	}
-	if err != nil {
-		unexpected(w, err)
-		return
-	}
-	reply(w, http.StatusOK, item)
-}
-
 func (s *service) list(w http.ResponseWriter, r *http.Request) {
 	a := currentActor(r)
 	rows, err := s.pool.Query(r.Context(), "SELECT "+requestColumns+
@@ -362,67 +298,17 @@ func (s *service) detail(w http.ResponseWriter, r *http.Request) {
 	reply(w, http.StatusOK, item)
 }
 
-func (s *service) approve(w http.ResponseWriter, r *http.Request) {
-	code, ok := readCode(w, r)
-	if !ok {
-		return
-	}
-	ctx := r.Context()
-	a := currentActor(r)
-	tx, err := s.pool.Begin(ctx)
-	if err != nil {
-		unexpected(w, err)
-		return
-	}
-	defer tx.Rollback(ctx)
-	item, err := scanRequest(tx.QueryRow(ctx, ownedRequest+" FOR UPDATE", r.PathValue("requestId"), a.issuer, a.subject))
-	if err != nil {
-		requestError(w, err)
-		return
-	}
-	if item.Status == "SIGNED" {
-		reply(w, http.StatusOK, item)
-		return
-	}
-	if item.Status == "EXPIRED" {
-		fail(w, http.StatusConflict, "Signature request has expired")
-		return
-	}
-	if !s.verifyCode(w, r, tx, code, false) {
-		return
-	}
-	if !time.Now().Before(item.ExpiresAt) {
-		fail(w, http.StatusConflict, "Signature request has expired")
-		return
-	}
-
-	if !s.signRequest(w, r, &item, automaticOwner{}) {
-		return
-	}
-	_, err = tx.Exec(ctx, "UPDATE signature_requests SET signature=$2 WHERE request_id=$1", item.ID, item.Signature)
-	if err == nil {
-		err = tx.Commit(ctx)
-	}
-	if err != nil {
-		unexpected(w, err)
-		return
-	}
-	reply(w, http.StatusOK, item)
-}
-
-func (s *service) signRequest(w http.ResponseWriter, r *http.Request, item *signatureRequest, owner automaticOwner) bool {
+func (s *service) performSignature(r *http.Request, item *signatureRequest, owner automaticOwner) error {
 	var signed signerResponse
 	payload, _ := json.Marshal(map[string]string{"digest": item.Digest, "keyId": item.KeyID, "hashAlgorithm": item.HashAlgorithm, "signatureScheme": item.SignatureScheme})
 	if err := s.signer.automatic(r, http.MethodPost, owner, item.CredentialID, payload, &signed); err != nil {
-		signerError(w, err)
-		return false
+		return err
 	}
 	if signed.Signature == "" || signed.KeyID != item.KeyID {
-		fail(w, http.StatusBadGateway, "Invalid test signer response")
-		return false
+		return errInvalidSignerResponse
 	}
 	item.Signature, item.Status = signed.Signature, "SIGNED"
-	return true
+	return nil
 }
 
 type testSigner struct {
@@ -431,6 +317,7 @@ type testSigner struct {
 }
 
 type signerResponse struct {
+	CredentialID    string `json:"credentialId"`
 	SignatureScheme string `json:"signatureScheme"`
 	KeyID           string `json:"keyId"`
 	Signature       string `json:"signature"`
@@ -438,10 +325,13 @@ type signerResponse struct {
 	ChainPEM        string `json:"chainPem"`
 }
 
-var errCredential = errors.New("signing credential unavailable")
+var (
+	errCredential            = errors.New("signing credential unavailable")
+	errInvalidSignerResponse = errors.New("invalid test signer response")
+)
 
 func (s testSigner) call(r *http.Request, method, credential string, payload []byte, into *signerResponse) error {
-	return s.send(r, method, "/internal/signing-credentials/"+credential, payload, into, func(req *http.Request) {
+	return s.send(r, method, "/internal/signing-credentials/"+url.PathEscape(credential), payload, into, func(req *http.Request) {
 		req.Header.Set("Authorization", r.Header.Get("Authorization"))
 	})
 }
@@ -457,7 +347,7 @@ func (s testSigner) forOwner(r *http.Request, method string, a actor, credential
 	})
 }
 
-func (s testSigner) send(r *http.Request, method, path string, payload []byte, into *signerResponse, headers func(*http.Request)) error {
+func (s testSigner) send(r *http.Request, method, path string, payload []byte, into any, headers func(*http.Request)) error {
 	ctx, cancel := context.WithTimeout(r.Context(), 8*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, method, "http://127.0.0.1:8081"+path, bytes.NewReader(payload))

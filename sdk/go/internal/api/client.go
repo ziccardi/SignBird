@@ -49,7 +49,7 @@ func (c *Client) Certificate(ctx context.Context, keyID, credentialID string) (C
 	var key struct {
 		Certificates []Certificate `json:"certificates"`
 	}
-	if err := c.call(ctx, http.MethodGet, c.baseURL.JoinPath("v1", "keys", keyID), "", nil, &key); err != nil {
+	if err := c.call(ctx, http.MethodGet, c.baseURL.JoinPath("v1", "keys", keyID), nil, &key); err != nil {
 		return Certificate{}, err
 	}
 	for _, certificate := range key.Certificates {
@@ -60,35 +60,11 @@ func (c *Client) Certificate(ctx context.Context, keyID, credentialID string) (C
 	return Certificate{}, errors.New("credential not found on the selected key")
 }
 
-func (c *Client) AutomaticCertificate(ctx context.Context, keyID, credentialID string) (Certificate, error) {
-	var result struct {
-		Certificate
-		KeyID string `json:"keyId"`
-	}
-	if err := c.call(ctx, http.MethodGet, c.baseURL.JoinPath("v1", "signing-credentials", credentialID, "certificate"), "", nil, &result); err != nil {
-		return Certificate{}, err
-	}
-	if result.KeyID != keyID || result.CredentialID != credentialID {
-		return Certificate{}, errors.New("credential not found on the selected key")
-	}
-	return result.Certificate, nil
+func (c *Client) call(ctx context.Context, method string, endpoint *url.URL, body, result any) error {
+	return c.callWithHeaders(ctx, method, endpoint, body, result, nil)
 }
 
-func (c *Client) Sign(ctx context.Context, credentialID, scheme, otp string, digest []byte) ([]byte, error) {
-	request := struct {
-		CredentialID string `json:"credentialId"`
-		Digest       []byte `json:"digest"`
-		Algorithm    string `json:"hashAlgorithm"`
-		Scheme       string `json:"signatureScheme"`
-	}{credentialID, digest, "SHA-256", scheme}
-	var response struct {
-		Signature []byte `json:"signature"`
-	}
-	err := c.call(ctx, http.MethodPost, c.baseURL.JoinPath("v1", "signatures", "digest"), otp, request, &response)
-	return response.Signature, err
-}
-
-func (c *Client) call(ctx context.Context, method string, endpoint *url.URL, otp string, body, result any) error {
+func (c *Client) callWithHeaders(ctx context.Context, method string, endpoint *url.URL, body, result any, headers *http.Header) error {
 	var input io.Reader
 	if body != nil {
 		encoded, err := json.Marshal(body)
@@ -113,9 +89,6 @@ func (c *Client) call(ctx context.Context, method string, endpoint *url.URL, otp
 	if body != nil {
 		request.Header.Set("Content-Type", "application/json")
 	}
-	if otp != "" {
-		request.Header.Set("X-TOTP-Code", otp)
-	}
 	response, err := c.http.Do(request)
 	if err != nil {
 		return err
@@ -131,6 +104,9 @@ func (c *Client) call(ctx context.Context, method string, endpoint *url.URL, otp
 	}
 	if len(data) > maxResponse {
 		return errors.New("SignBird API response is too large")
+	}
+	if headers != nil {
+		*headers = response.Header
 	}
 	return json.Unmarshal(data, result)
 }

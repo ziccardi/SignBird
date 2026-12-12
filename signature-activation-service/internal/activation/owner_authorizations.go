@@ -90,7 +90,7 @@ func (s *service) updateAuthorization(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	_, err = tx.Exec(ctx, `WITH updated AS (
-		UPDATE automatic_signing_grants SET status=$2 WHERE grant_id=$1
+		UPDATE automatic_signing_grants SET status=$2, revision=revision+1 WHERE grant_id=$1
 		RETURNING grant_id, client_id, credential_id, status
 	)
 	INSERT INTO automatic_signing_authorization_audit

@@ -25,23 +25,28 @@ func main() {
 
 func run(args []string) error {
 	if len(args) == 0 || args[0] == "-h" || args[0] == "--help" || args[0] == "help" {
-		fmt.Fprintln(os.Stdout, "Usage: signbird <login|sign> [options]")
+		fmt.Fprintln(os.Stdout, "Usage: signbird <login|credentials|sign> [options]")
 		return nil
 	}
 	if args[0] == "login" {
 		return login(args[1:])
 	}
-	if args[0] != "sign" {
+	list := args[0] == "credentials"
+	if args[0] != "sign" && !list {
 		return fmt.Errorf("unknown command %q (see signbird --help)", args[0])
 	}
-	flags := flag.NewFlagSet("signbird sign", flag.ContinueOnError)
+	flags := flag.NewFlagSet("signbird "+args[0], flag.ContinueOnError)
 	baseURL := flags.String("url", "", "SignBird base URL (defaults to the saved session URL)")
-	automatic := flags.Bool("automatic", false, "request automatic signing under an explicit service account grant")
-	keyID := flags.String("key", "", "signing key ID")
-	credentialID := flags.String("credential", "", "signing credential ID")
-	flags.Usage = func() {
-		fmt.Fprintln(flags.Output(), "Usage: signbird sign -key KEY_ID -credential CREDENTIAL_ID [options] FILE")
-		flags.PrintDefaults()
+	var automatic bool
+	var keyID, credentialID string
+	if !list {
+		flags.BoolVar(&automatic, "automatic", false, "request automatic signing under an explicit service account grant")
+		flags.StringVar(&keyID, "key", "", "signing key ID (required for automatic signing)")
+		flags.StringVar(&credentialID, "credential", "", "signing credential ID")
+		flags.Usage = func() {
+			fmt.Fprintln(flags.Output(), "Usage: signbird sign -credential CREDENTIAL_ID [options] FILE")
+			flags.PrintDefaults()
+		}
 	}
 	if err := flags.Parse(args[1:]); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -49,9 +54,12 @@ func run(args []string) error {
 		}
 		return err
 	}
-	if flags.NArg() != 1 || *keyID == "" || *credentialID == "" {
+	if list && flags.NArg() != 0 {
+		return errors.New("credentials accepts no positional arguments")
+	}
+	if !list && (flags.NArg() != 1 || credentialID == "" || (automatic && keyID == "")) {
 		flags.Usage()
-		return errors.New("a key, a credential, and one input file are required")
+		return errors.New("a credential and one input file are required; automatic signing also requires a key")
 	}
 
 	reader := bufio.NewReader(os.Stdin)
@@ -103,11 +111,22 @@ func run(args []string) error {
 		return err
 	}
 
+	if list {
+		credentials, err := client.ListCredentials(context.Background())
+		if err != nil {
+			return err
+		}
+		for _, credential := range credentials {
+			fmt.Fprintf(os.Stdout, "%s\t%s\n", credential.ID, credential.SubjectDN)
+		}
+		return nil
+	}
+
 	filename := flags.Arg(0)
 	options := signbird.SignOptions{
-		KeyID: *keyID, CredentialID: *credentialID, Automatic: *automatic,
+		KeyID: keyID, CredentialID: credentialID, Automatic: automatic,
 	}
-	if !*automatic {
+	if !automatic {
 		options.OTP = func(context.Context) (string, error) {
 			return readSecret("Authenticator code: ")
 		}

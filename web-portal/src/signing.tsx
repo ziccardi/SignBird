@@ -19,7 +19,6 @@ export function SigningPanel({ activation, keys, capabilities, loadKey }: {
 }) {
   const [enabled, setEnabled] = useState<boolean>()
   const [code, setCode] = useState('')
-  const [approvalCode, setApprovalCode] = useState('')
   const [keyId, setKeyId] = useState('')
   const [hashAlgorithm, setHashAlgorithm] = useState<DigestInput['hashAlgorithm']>()
   const profile = capabilities.find(item => item.algorithm === keys.find(key => key.keyId === keyId)?.algorithm)
@@ -57,7 +56,6 @@ export function SigningPanel({ activation, keys, capabilities, loadKey }: {
     setRequests(items => [item, ...items.filter(existing => existing.requestId !== item.requestId)])
     setSelected(item.requestId)
     setCode('')
-    setApprovalCode('')
   }
 
   return (
@@ -131,7 +129,6 @@ export function SigningPanel({ activation, keys, capabilities, loadKey }: {
             {requests.length ? <ul className="signature-list">{requests.map(item => <li key={item.requestId}>
               <button className="secondary" aria-pressed={selected === item.requestId} disabled={busy} onClick={() => {
                 setSelected(item.requestId)
-                setApprovalCode('')
                 setError('')
               }}><code>{item.requestId}</code><span>{statuses[item.status]}</span></button>
             </li>)}</ul> : <p>No requests.</p>}
@@ -148,14 +145,6 @@ export function SigningPanel({ activation, keys, capabilities, loadKey }: {
               {request.status !== 'SIGNED' && <div><dt>Expires</dt><dd>{new Date(request.expiresAt).toLocaleString('en-GB')}</dd></div>}
               <div><dt>Status</dt><dd>{statuses[request.status]}</dd></div>
             </dl>
-            {request.status === 'PENDING' && <form className="signing-form" onSubmit={event => {
-              event.preventDefault()
-              void run(async () => show(await activation.approve(request.requestId, approvalCode)))
-            }}>
-              <p>Use a fresh code after setup or another approval.</p>
-              <CodeField id="approval-code" code={approvalCode} setCode={setApprovalCode} />
-              <button className="primary" disabled={busy}>Approve and sign</button>
-            </form>}
             {request.signature && <label className="signature-result">Base64 signature<textarea value={request.signature} readOnly rows={5} /></label>}
           </>}
         </section>

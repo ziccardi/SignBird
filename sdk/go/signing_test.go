@@ -11,6 +11,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"errors"
@@ -63,6 +64,7 @@ func testSignP7M(t *testing.T, issuerKey, signer crypto.Signer, scheme string) {
 	fileDigest := sha256.Sum256(content)
 	var signatureRequests atomic.Int32
 	var corrupted atomic.Bool
+	var automatic atomic.Bool
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Header.Get("Authorization") != "Bearer test-access-token" {
 			t.Error("API request did not include the bearer token")
@@ -75,27 +77,49 @@ func testSignP7M(t *testing.T, issuerKey, signer crypto.Signer, scheme string) {
 			_ = json.NewEncoder(w).Encode(map[string]any{"certificates": []map[string]string{{
 				"credentialId": credentialID, "certificatePem": leafPEM, "chainPem": issuerPEM,
 			}}})
-		case "POST /v1/signatures/digest":
-			signatureRequests.Add(1)
-			if r.Header.Get("X-TOTP-Code") != "123456" {
-				t.Error("missing approval code")
-			}
+		case "POST /csc/v2/credentials/info":
+			w.Header().Set("X-SignBird-Key-Id", keyID)
+			_ = json.NewEncoder(w).Encode(map[string]any{"cert": map[string]any{"certificates": [][]byte{leaf.Raw, ca.Raw}}})
+		case "POST /csc/v2/credentials/list":
+			_ = json.NewEncoder(w).Encode(map[string]any{"credentialInfos": []map[string]any{{
+				"credentialID": credentialID, "cert": map[string]string{"subjectDN": leaf.Subject.String()},
+			}}})
+		case "POST /csc/v2/credentials/authorize", "POST /csc/v2/signatures/signHash":
 			var req struct {
-				CredentialID, HashAlgorithm, SignatureScheme string
-				Digest                                       []byte
+				CredentialID, HashAlgorithmOID, SAD, SignAlgo string
+				Hashes                                        [][]byte
+				NumSignatures                                 int
+				AuthData                                      []struct{ ID, Value string }
 			}
 			if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 				t.Error(err)
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			if req.CredentialID != credentialID || req.HashAlgorithm != "SHA-256" || req.SignatureScheme != scheme ||
-				len(req.Digest) != sha256.Size || bytes.Equal(req.Digest, fileDigest[:]) {
-				t.Errorf("unexpected signing request: %+v", req)
+			if req.CredentialID != credentialID || req.HashAlgorithmOID != "2.16.840.1.101.3.4.2.1" ||
+				len(req.Hashes) != 1 || len(req.Hashes[0]) != sha256.Size || bytes.Equal(req.Hashes[0], fileDigest[:]) {
+				t.Error("unexpected CSC digest request")
 				w.WriteHeader(http.StatusBadRequest)
 				return
 			}
-			signature, err := signer.Sign(rand.Reader, req.Digest, crypto.SHA256)
+			if r.URL.Path == "/csc/v2/credentials/authorize" {
+				if req.NumSignatures != 1 || (automatic.Load() && len(req.AuthData) != 0) ||
+					(!automatic.Load() && (len(req.AuthData) != 1 || req.AuthData[0].ID != "OTP" || req.AuthData[0].Value != "123456")) {
+					t.Error("unexpected CSC approval request")
+				}
+				_ = json.NewEncoder(w).Encode(map[string][]byte{"SAD": req.Hashes[0]})
+				return
+			}
+			signatureRequests.Add(1)
+			wantOID := "1.2.840.113549.1.1.11"
+			if scheme == "ECDSA" {
+				wantOID = "1.2.840.10045.4.3.2"
+			}
+			if req.SignAlgo != wantOID || req.SAD != base64.StdEncoding.EncodeToString(req.Hashes[0]) ||
+				len(req.AuthData) != 0 || r.Header.Get("X-TOTP-Code") != "" {
+				t.Error("signHash did not use the authorized digest and SAD")
+			}
+			signature, err := signer.Sign(rand.Reader, req.Hashes[0], crypto.SHA256)
 			if err != nil {
 				t.Error(err)
 				w.WriteHeader(http.StatusInternalServerError)
@@ -104,7 +128,7 @@ func testSignP7M(t *testing.T, issuerKey, signer crypto.Signer, scheme string) {
 			if corrupted.Load() {
 				signature[len(signature)-1] ^= 1
 			}
-			_ = json.NewEncoder(w).Encode(map[string][]byte{"signature": signature})
+			_ = json.NewEncoder(w).Encode(map[string][][]byte{"signatures": {signature}})
 		default:
 			t.Errorf("unexpected API request: %s %s", r.Method, r.URL.Path)
 			w.WriteHeader(http.StatusNotFound)
@@ -119,11 +143,15 @@ func testSignP7M(t *testing.T, issuerKey, signer crypto.Signer, scheme string) {
 		t.Fatal(err)
 	}
 	options := signbird.SignOptions{
-		KeyID: keyID, CredentialID: credentialID,
-		OTP: func(context.Context) (string, error) { return "123456", nil },
+		CredentialID: credentialID,
+		OTP:          func(context.Context) (string, error) { return "123456", nil },
 	}
 	var output bytes.Buffer
 	ctx := context.Background()
+	credentials, err := client.ListCredentials(ctx)
+	if err != nil || len(credentials) != 1 || credentials[0].ID != credentialID || credentials[0].SubjectDN != leaf.Subject.String() {
+		t.Fatalf("unexpected credential list: %v, %v", credentials, err)
+	}
 	if err := client.SignP7M(ctx, &output, bytes.NewReader(content), options); err != nil {
 		t.Fatal(err)
 	}
@@ -140,6 +168,7 @@ func testSignP7M(t *testing.T, issuerKey, signer crypto.Signer, scheme string) {
 	verifyWithOpenSSL(t, output.Bytes(), ca, content)
 
 	corrupted.Store(true)
+	options.KeyID = keyID
 	output.Reset()
 	if err := client.SignP7M(ctx, &output, bytes.NewReader(content), options); err == nil || output.Len() != 0 {
 		t.Fatal("an invalid remote signature produced output")
@@ -151,6 +180,14 @@ func testSignP7M(t *testing.T, issuerKey, signer crypto.Signer, scheme string) {
 		signatureRequests.Load() != 2 || output.Len() != 0 {
 		t.Fatalf("cancelled approval did not stop signing: %v", err)
 	}
+	corrupted.Store(false)
+	automatic.Store(true)
+	options.Automatic, options.OTP = true, nil
+	if err := client.SignP7M(ctx, &output, bytes.NewReader(content), options); err != nil {
+		t.Fatal(err)
+	}
+	verifyWithOpenSSL(t, output.Bytes(), ca, content)
+
 }
 
 func certificates(t *testing.T, issuer, signer crypto.Signer) (*x509.Certificate, *x509.Certificate, string, string) {

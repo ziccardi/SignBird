@@ -41,7 +41,7 @@ async function start() {
     const authenticated = await auth.init({ flow: 'standard', pkceMethod: 'S256', checkLoginIframe: false, redirectUri })
     if (!authenticated) {
       const login = () => {
-        void auth.login({ redirectUri, locale: 'en' }).catch(() => welcome('Sign-in failed. Try again.', login))
+        void auth.login({ redirectUri, locale: 'en', scope: 'service' }).catch(() => welcome('Sign-in failed. Try again.', login))
       }
       welcome(undefined, login)
       return

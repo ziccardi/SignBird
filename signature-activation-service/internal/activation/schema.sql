@@ -107,3 +107,36 @@ CREATE TABLE IF NOT EXISTS automatic_signing_authorization_audit (
     status text NOT NULL,
     changed_at timestamptz NOT NULL DEFAULT now()
 );
+
+ALTER TABLE automatic_signing_grants ADD COLUMN IF NOT EXISTS revision bigint NOT NULL DEFAULT 0;
+
+CREATE TABLE IF NOT EXISTS csc_digest_authorizations (
+    sad_hash bytea PRIMARY KEY,
+    issuer text NOT NULL,
+    subject text NOT NULL,
+    client_id text NOT NULL,
+    credential_id text NOT NULL,
+    key_id text NOT NULL,
+    digest text NOT NULL,
+    hash_algorithm text NOT NULL,
+    signature_scheme text NOT NULL,
+    expires_at timestamptz NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS csc_digest_authorizations_expiry
+    ON csc_digest_authorizations (expires_at);
+
+ALTER TABLE csc_digest_authorizations ADD COLUMN IF NOT EXISTS grant_id uuid;
+ALTER TABLE csc_digest_authorizations ADD COLUMN IF NOT EXISTS grant_revision bigint;
+ALTER TABLE csc_digest_authorizations ADD COLUMN IF NOT EXISTS otp_subject text
+    GENERATED ALWAYS AS (CASE WHEN grant_id IS NULL THEN subject END) STORED;
+ALTER TABLE csc_digest_authorizations DROP CONSTRAINT IF EXISTS csc_digest_authorizations_issuer_subject_fkey;
+
+DO $$
+BEGIN
+    IF NOT EXISTS (SELECT FROM pg_constraint WHERE conrelid='csc_digest_authorizations'::regclass
+                   AND conname='csc_digest_authorizations_otp_account_fkey') THEN
+        ALTER TABLE csc_digest_authorizations ADD CONSTRAINT csc_digest_authorizations_otp_account_fkey
+            FOREIGN KEY (issuer, otp_subject) REFERENCES activation_accounts (issuer, subject) ON DELETE CASCADE;
+    END IF;
+END $$;

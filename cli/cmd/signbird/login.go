@@ -53,7 +53,7 @@ func login(args []string) error {
 	defer cancel()
 	config := oauth2.Config{
 		ClientID: *clientID,
-		Scopes:   []string{"openid"},
+		Scopes:   []string{"openid", "service"},
 		Endpoint: oauth2.Endpoint{
 			AuthURL:   realm + "/protocol/openid-connect/auth",
 			TokenURL:  realm + "/protocol/openid-connect/token",
@@ -87,6 +87,7 @@ func login(args []string) error {
 func serviceToken(ctx context.Context, clientID, tokenURL, secret string) (*oauth2.Token, error) {
 	config := clientcredentials.Config{
 		ClientID: clientID, ClientSecret: secret, TokenURL: tokenURL,
+		Scopes:    []string{"service"},
 		AuthStyle: oauth2.AuthStyleInHeader,
 	}
 	token, err := config.Token(tokenContext(ctx))

@@ -4,7 +4,7 @@ import type { components, paths } from './api.generated'
 export type Key = components['schemas']['Key']
 export type KeyCapability = components['schemas']['KeyCapability']
 export type KeyAlgorithm = components['schemas']['KeyAlgorithm']
-export type DigestInput = components['schemas']['CreateDigestSignatureRequest']
+export type DigestInput = Pick<SignatureRequest, 'credentialId' | 'digest' | 'hashAlgorithm' | 'signatureScheme'>
 export type TimestampInput = components['schemas']['CreateDigestTimestampRequest']
 export type CsrInput = components['schemas']['CreateCsrRequest']
 export type Certificate = components['schemas']['Certificate']
@@ -32,7 +32,6 @@ export interface ActivationService {
   confirm(code: string): Promise<{ enabled: boolean }>
   list(): Promise<SignatureRequest[]>
   create(input: DigestInput, code: string): Promise<SignatureRequest>
-  approve(requestId: string, code: string): Promise<SignatureRequest>
 }
 
 type ImportCertificate = components['schemas']['ImportCertificateRequest']
@@ -83,6 +82,19 @@ function read<T>(result: { data?: T; error?: { message: string }; response: Resp
   }
   throw new Error(result.error?.message || `Operation failed (HTTP ${result.response.status}).`)
 }
+
+function readCSC<T>(result: { data?: T; error?: components['schemas']['CscError']; response: Response }): T {
+  if (result.error?.error === 'insufficient_scope') {
+    throw new Error('CSC signing requires the service scope. Sign out and sign in again after it is enabled in Keycloak.')
+  }
+  return read({ ...result, error: result.error && { message: result.error.error_description } })
+}
+
+const hashOids = { 'SHA-256': '2.16.840.1.101.3.4.2.1', 'SHA-512': '2.16.840.1.101.3.4.2.3' } as const
+const signatureOids = {
+  'RSASSA-PKCS1-v1_5': { 'SHA-256': '1.2.840.113549.1.1.11', 'SHA-512': '1.2.840.113549.1.1.13' },
+  ECDSA: { 'SHA-256': '1.2.840.10045.4.3.2', 'SHA-512': '1.2.840.10045.4.3.4' },
+} as const
 
 export function connectApi(getToken: () => Promise<string>, isAdministrator = false): KeyService {
   const client = createClient<paths>({ redirect: 'error' })
@@ -193,16 +205,27 @@ export function connectApi(getToken: () => Promise<string>, isAdministrator = fa
         return read(await client.GET('/v1/signatures/digest'))
       },
       async create(input, code) {
-        return read(await client.POST('/v1/signatures/digest', {
-          params: { header: { 'X-TOTP-Code': code } },
-          body: input,
+        const digest = {
+          credentialID: input.credentialId,
+          hashes: [input.digest],
+          hashAlgorithmOID: hashOids[input.hashAlgorithm],
+        }
+        const { SAD } = readCSC(await client.POST('/csc/v2/credentials/authorize', {
+          body: { ...digest, numSignatures: 1, authData: [{ id: 'OTP', value: code }] },
         }))
-      },
-      async approve(requestId, code) {
-        return read(await client.POST('/v1/signatures/digest/{requestId}/approve', {
-          params: { path: { requestId } },
-          body: { code },
-        }))
+        const result = await client.POST('/csc/v2/signatures/signHash', {
+          body: { ...digest, SAD, signAlgo: signatureOids[input.signatureScheme][input.hashAlgorithm] },
+        })
+        readCSC(result)
+        const requestId = result.response.headers.get('X-SignBird-Request-Id')
+        try {
+          if (!requestId) throw new Error('Missing signature history identifier.')
+          return read(await client.GET('/v1/signatures/digest/{requestId}', {
+            params: { path: { requestId } }, cache: 'no-store',
+          }))
+        } catch {
+          throw new Error('The digest was signed. Refresh requests to load its history entry.')
+        }
       },
     },
     async list() {

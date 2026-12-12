@@ -38,6 +38,62 @@ const (
 	Pkcs12Test CreateKeyRequestKeystoreId = "pkcs12-test"
 )
 
+// Defines values for CscAuthorizationRequestAuthDataId.
+const (
+	OTP CscAuthorizationRequestAuthDataId = "OTP"
+)
+
+// Defines values for CscAuthorizationRequestNumSignatures.
+const (
+	CscAuthorizationRequestNumSignaturesN1 CscAuthorizationRequestNumSignatures = 1
+)
+
+// Defines values for CscCredentialSCAL.
+const (
+	CscCredentialSCALN2 CscCredentialSCAL = "2"
+)
+
+// Defines values for CscCredentialMultisign.
+const (
+	CscCredentialMultisignN1 CscCredentialMultisign = 1
+)
+
+// Defines values for CscCredentialInfoRequestCertificates.
+const (
+	CscCredentialInfoRequestCertificatesChain  CscCredentialInfoRequestCertificates = "chain"
+	CscCredentialInfoRequestCertificatesNone   CscCredentialInfoRequestCertificates = "none"
+	CscCredentialInfoRequestCertificatesSingle CscCredentialInfoRequestCertificates = "single"
+)
+
+// Defines values for CscCredentialListCredentialInfosSCAL.
+const (
+	CscCredentialListCredentialInfosSCALN2 CscCredentialListCredentialInfosSCAL = "2"
+)
+
+// Defines values for CscCredentialListCredentialInfosMultisign.
+const (
+	N1 CscCredentialListCredentialInfosMultisign = 1
+)
+
+// Defines values for CscCredentialOptionsCertificates.
+const (
+	CscCredentialOptionsCertificatesChain  CscCredentialOptionsCertificates = "chain"
+	CscCredentialOptionsCertificatesNone   CscCredentialOptionsCertificates = "none"
+	CscCredentialOptionsCertificatesSingle CscCredentialOptionsCertificates = "single"
+)
+
+// Defines values for CscListRequestCertificates.
+const (
+	Chain  CscListRequestCertificates = "chain"
+	None   CscListRequestCertificates = "none"
+	Single CscListRequestCertificates = "single"
+)
+
+// Defines values for CscSignHashRequestOperationMode.
+const (
+	S CscSignHashRequestOperationMode = "S"
+)
+
 // Defines values for HashAlgorithm.
 const (
 	SHA256 HashAlgorithm = "SHA-256"
@@ -83,13 +139,6 @@ const (
 const (
 	ECDSA          SignatureScheme = "ECDSA"
 	RSASSAPKCS1V15 SignatureScheme = "RSASSA-PKCS1-v1_5"
-)
-
-// Defines values for SignedDigestStatus.
-const (
-	EXPIRED SignedDigestStatus = "EXPIRED"
-	PENDING SignedDigestStatus = "PENDING"
-	SIGNED  SignedDigestStatus = "SIGNED"
 )
 
 // Defines values for UpdateAutomaticSigningAuthorizationStatus.
@@ -180,16 +229,6 @@ type CreateCsrRequest struct {
 	StateOrProvince    *string `json:"stateOrProvince,omitempty"`
 }
 
-// CreateDigestSignatureRequest defines model for CreateDigestSignatureRequest.
-type CreateDigestSignatureRequest struct {
-	CredentialId string `json:"credentialId"`
-
-	// Digest Standard Base64 encoding of 32 prehashed bytes for SHA-256 or 64 for SHA-512
-	Digest          string          `json:"digest"`
-	HashAlgorithm   HashAlgorithm   `json:"hashAlgorithm"`
-	SignatureScheme SignatureScheme `json:"signatureScheme"`
-}
-
 // CreateDigestTimestampRequest defines model for CreateDigestTimestampRequest.
 type CreateDigestTimestampRequest struct {
 	// Digest Standard padded Base64 encoding of the raw file digest
@@ -219,6 +258,206 @@ type CreateServiceAccountRequest struct {
 type CreatedServiceAccount struct {
 	Account      ManagedServiceAccount `json:"account"`
 	ClientSecret string                `json:"clientSecret"`
+}
+
+// CscAuthorization defines model for CscAuthorization.
+type CscAuthorization struct {
+	SAD       string `json:"SAD"`
+	ExpiresIn int    `json:"expiresIn"`
+}
+
+// CscAuthorizationRequest defines model for CscAuthorizationRequest.
+type CscAuthorizationRequest struct {
+	// AuthData A TOTP object for interactive approval. Omit for an active automatic signing grant.
+	AuthData *[]struct {
+		Id    CscAuthorizationRequestAuthDataId `json:"id"`
+		Value string                            `json:"value"`
+	} `json:"authData,omitempty"`
+	ClientData       *string                              `json:"clientData,omitempty"`
+	CredentialID     string                               `json:"credentialID"`
+	Description      *string                              `json:"description,omitempty"`
+	HashAlgorithmOID string                               `json:"hashAlgorithmOID"`
+	Hashes           [][]byte                             `json:"hashes"`
+	NumSignatures    CscAuthorizationRequestNumSignatures `json:"numSignatures"`
+}
+
+// CscAuthorizationRequestAuthDataId defines model for CscAuthorizationRequest.AuthData.Id.
+type CscAuthorizationRequestAuthDataId string
+
+// CscAuthorizationRequestNumSignatures defines model for CscAuthorizationRequest.NumSignatures.
+type CscAuthorizationRequestNumSignatures int
+
+// CscCredential defines model for CscCredential.
+type CscCredential struct {
+	SCAL CscCredentialSCAL `json:"SCAL"`
+	Auth struct {
+		Expression *string `json:"expression,omitempty"`
+		Mode       string  `json:"mode"`
+		Objects    *[]struct {
+			Format    *string `json:"format,omitempty"`
+			Generator *string `json:"generator,omitempty"`
+			Id        *string `json:"id,omitempty"`
+			Label     *string `json:"label,omitempty"`
+			Type      *string `json:"type,omitempty"`
+		} `json:"objects,omitempty"`
+	} `json:"auth"`
+	Cert struct {
+		Certificates *[]string `json:"certificates,omitempty"`
+		IssuerDN     *string   `json:"issuerDN,omitempty"`
+		QcStatements *[]string `json:"qcStatements,omitempty"`
+		SerialNumber *string   `json:"serialNumber,omitempty"`
+		SubjectDN    *string   `json:"subjectDN,omitempty"`
+		ValidFrom    *string   `json:"validFrom,omitempty"`
+		ValidTo      *string   `json:"validTo,omitempty"`
+	} `json:"cert"`
+	Key struct {
+		Algo   []string `json:"algo"`
+		Curve  *string  `json:"curve,omitempty"`
+		Len    int      `json:"len"`
+		Status string   `json:"status"`
+	} `json:"key"`
+	Lang      *string                `json:"lang,omitempty"`
+	Multisign CscCredentialMultisign `json:"multisign"`
+}
+
+// CscCredentialSCAL defines model for CscCredential.SCAL.
+type CscCredentialSCAL string
+
+// CscCredentialMultisign defines model for CscCredential.Multisign.
+type CscCredentialMultisign int
+
+// CscCredentialInfoRequest defines model for CscCredentialInfoRequest.
+type CscCredentialInfoRequest struct {
+	AuthInfo     *bool                                 `json:"authInfo,omitempty"`
+	CertInfo     *bool                                 `json:"certInfo,omitempty"`
+	Certificates *CscCredentialInfoRequestCertificates `json:"certificates,omitempty"`
+	ClientData   *string                               `json:"clientData,omitempty"`
+	CredentialID string                                `json:"credentialID"`
+	Lang         *string                               `json:"lang,omitempty"`
+}
+
+// CscCredentialInfoRequestCertificates defines model for CscCredentialInfoRequest.Certificates.
+type CscCredentialInfoRequestCertificates string
+
+// CscCredentialList defines model for CscCredentialList.
+type CscCredentialList struct {
+	CredentialIDs   []string `json:"credentialIDs"`
+	CredentialInfos *[]struct {
+		SCAL CscCredentialListCredentialInfosSCAL `json:"SCAL"`
+		Auth struct {
+			Expression *string `json:"expression,omitempty"`
+			Mode       string  `json:"mode"`
+			Objects    *[]struct {
+				Format    *string `json:"format,omitempty"`
+				Generator *string `json:"generator,omitempty"`
+				Id        *string `json:"id,omitempty"`
+				Label     *string `json:"label,omitempty"`
+				Type      *string `json:"type,omitempty"`
+			} `json:"objects,omitempty"`
+		} `json:"auth"`
+		Cert struct {
+			Certificates *[]string `json:"certificates,omitempty"`
+			IssuerDN     *string   `json:"issuerDN,omitempty"`
+			QcStatements *[]string `json:"qcStatements,omitempty"`
+			SerialNumber *string   `json:"serialNumber,omitempty"`
+			SubjectDN    *string   `json:"subjectDN,omitempty"`
+			ValidFrom    *string   `json:"validFrom,omitempty"`
+			ValidTo      *string   `json:"validTo,omitempty"`
+		} `json:"cert"`
+		CredentialID string `json:"credentialID"`
+		Key          struct {
+			Algo   []string `json:"algo"`
+			Curve  *string  `json:"curve,omitempty"`
+			Len    int      `json:"len"`
+			Status string   `json:"status"`
+		} `json:"key"`
+		Lang      *string                                   `json:"lang,omitempty"`
+		Multisign CscCredentialListCredentialInfosMultisign `json:"multisign"`
+	} `json:"credentialInfos,omitempty"`
+	OnlyValid *bool `json:"onlyValid,omitempty"`
+}
+
+// CscCredentialListCredentialInfosSCAL defines model for CscCredentialList.CredentialInfos.SCAL.
+type CscCredentialListCredentialInfosSCAL string
+
+// CscCredentialListCredentialInfosMultisign defines model for CscCredentialList.CredentialInfos.Multisign.
+type CscCredentialListCredentialInfosMultisign int
+
+// CscCredentialOptions defines model for CscCredentialOptions.
+type CscCredentialOptions struct {
+	AuthInfo     *bool                             `json:"authInfo,omitempty"`
+	CertInfo     *bool                             `json:"certInfo,omitempty"`
+	Certificates *CscCredentialOptionsCertificates `json:"certificates,omitempty"`
+	ClientData   *string                           `json:"clientData,omitempty"`
+	Lang         *string                           `json:"lang,omitempty"`
+}
+
+// CscCredentialOptionsCertificates defines model for CscCredentialOptions.Certificates.
+type CscCredentialOptionsCertificates string
+
+// CscError defines model for CscError.
+type CscError struct {
+	Error            string `json:"error"`
+	ErrorDescription string `json:"error_description"`
+}
+
+// CscInfoRequest defines model for CscInfoRequest.
+type CscInfoRequest struct {
+	Lang *string `json:"lang,omitempty"`
+}
+
+// CscListRequest defines model for CscListRequest.
+type CscListRequest struct {
+	AuthInfo       *bool                       `json:"authInfo,omitempty"`
+	CertInfo       *bool                       `json:"certInfo,omitempty"`
+	Certificates   *CscListRequestCertificates `json:"certificates,omitempty"`
+	ClientData     *string                     `json:"clientData,omitempty"`
+	CredentialInfo *bool                       `json:"credentialInfo,omitempty"`
+	Lang           *string                     `json:"lang,omitempty"`
+	OnlyValid      *bool                       `json:"onlyValid,omitempty"`
+}
+
+// CscListRequestCertificates defines model for CscListRequest.Certificates.
+type CscListRequestCertificates string
+
+// CscServiceInfo defines model for CscServiceInfo.
+type CscServiceInfo struct {
+	AuthType          []string `json:"authType"`
+	ConformanceLevels []string `json:"conformance_levels"`
+	Description       string   `json:"description"`
+	Lang              string   `json:"lang"`
+	Logo              string   `json:"logo"`
+	Methods           []string `json:"methods"`
+	Name              string   `json:"name"`
+	Oauth2Issuer      string   `json:"oauth2Issuer"`
+	Region            string   `json:"region"`
+	SignAlgorithms    struct {
+		Algos []string `json:"algos"`
+	} `json:"signAlgorithms"`
+	SignatureFormats struct {
+		Formats []string `json:"formats"`
+	} `json:"signature_formats"`
+	Specs              string   `json:"specs"`
+	SupportedHashTypes []string `json:"supportedHashTypes"`
+}
+
+// CscSignHashRequest defines model for CscSignHashRequest.
+type CscSignHashRequest struct {
+	SAD              string                           `json:"SAD"`
+	ClientData       *string                          `json:"clientData,omitempty"`
+	CredentialID     string                           `json:"credentialID"`
+	HashAlgorithmOID *string                          `json:"hashAlgorithmOID,omitempty"`
+	Hashes           [][]byte                         `json:"hashes"`
+	OperationMode    *CscSignHashRequestOperationMode `json:"operationMode,omitempty"`
+	SignAlgo         string                           `json:"signAlgo"`
+}
+
+// CscSignHashRequestOperationMode defines model for CscSignHashRequest.OperationMode.
+type CscSignHashRequestOperationMode string
+
+// CscSignatures defines model for CscSignatures.
+type CscSignatures struct {
+	Signatures [][]byte `json:"signatures"`
 }
 
 // Csr defines model for Csr.
@@ -342,7 +581,7 @@ type SignatureRequest struct {
 	KeyId         string        `json:"keyId"`
 	RequestId     string        `json:"requestId"`
 
-	// Signature Standard Base64 signature. ECDSA signatures use ASN.1 DER, present after approval
+	// Signature Standard Base64 signature. ECDSA signatures use ASN.1 DER. Present for completed signatures.
 	Signature       *string                `json:"signature,omitempty"`
 	SignatureScheme SignatureScheme        `json:"signatureScheme"`
 	Status          SignatureRequestStatus `json:"status"`
@@ -353,32 +592,6 @@ type SignatureRequestStatus string
 
 // SignatureScheme defines model for SignatureScheme.
 type SignatureScheme string
-
-// SignedDigest defines model for SignedDigest.
-type SignedDigest struct {
-	CredentialId  string        `json:"credentialId"`
-	Digest        string        `json:"digest"`
-	ExpiresAt     time.Time     `json:"expiresAt"`
-	HashAlgorithm HashAlgorithm `json:"hashAlgorithm"`
-	KeyId         string        `json:"keyId"`
-	RequestId     string        `json:"requestId"`
-
-	// Signature Standard Base64 signature. ECDSA signatures use ASN.1 DER
-	Signature       string             `json:"signature"`
-	SignatureScheme SignatureScheme    `json:"signatureScheme"`
-	Status          SignedDigestStatus `json:"status"`
-}
-
-// SignedDigestStatus defines model for SignedDigest.Status.
-type SignedDigestStatus string
-
-// SigningCredentialCertificate defines model for SigningCredentialCertificate.
-type SigningCredentialCertificate struct {
-	CertificatePem string `json:"certificatePem"`
-	ChainPem       string `json:"chainPem"`
-	CredentialId   string `json:"credentialId"`
-	KeyId          string `json:"keyId"`
-}
 
 // TotpCode defines model for TotpCode.
 type TotpCode struct {
@@ -486,12 +699,6 @@ type CreateKeyCsrParams struct {
 	XTOTPCode TotpCodeHeader `json:"X-TOTP-Code"`
 }
 
-// CreateDigestSignatureParams defines parameters for CreateDigestSignature.
-type CreateDigestSignatureParams struct {
-	// XTOTPCode Fresh six-digit authenticator code for interactive signing. Omit for an explicitly authorized service account.
-	XTOTPCode *string `json:"X-TOTP-Code,omitempty"`
-}
-
 // UploadP7mMultipartBody defines parameters for UploadP7m.
 type UploadP7mMultipartBody struct {
 	// ContentTimestamp For CADES_T, request a timestamp over the original file before approval. Omitted values default to false.
@@ -503,6 +710,21 @@ type UploadP7mMultipartBody struct {
 	// SignatureProfile CADES_BES uses CAdES Baseline-B. CADES_T adds an RFC 3161 signature timestamp.
 	SignatureProfile *P7mSignatureProfile `json:"signatureProfile,omitempty"`
 }
+
+// CscAuthorizeJSONRequestBody defines body for CscAuthorize for application/json ContentType.
+type CscAuthorizeJSONRequestBody = CscAuthorizationRequest
+
+// CscCredentialInfoJSONRequestBody defines body for CscCredentialInfo for application/json ContentType.
+type CscCredentialInfoJSONRequestBody = CscCredentialInfoRequest
+
+// CscListCredentialsJSONRequestBody defines body for CscListCredentials for application/json ContentType.
+type CscListCredentialsJSONRequestBody = CscListRequest
+
+// CscInfoJSONRequestBody defines body for CscInfo for application/json ContentType.
+type CscInfoJSONRequestBody = CscInfoRequest
+
+// CscSignHashJSONRequestBody defines body for CscSignHash for application/json ContentType.
+type CscSignHashJSONRequestBody = CscSignHashRequest
 
 // ConfirmTotpEnrollmentJSONRequestBody defines body for ConfirmTotpEnrollment for application/json ContentType.
 type ConfirmTotpEnrollmentJSONRequestBody = TotpCode
@@ -534,12 +756,6 @@ type CreateKeyCsrJSONRequestBody = CreateCsrRequest
 // UpdateTsaSettingsJSONRequestBody defines body for UpdateTsaSettings for application/json ContentType.
 type UpdateTsaSettingsJSONRequestBody = UpdateTsaSettings
 
-// CreateDigestSignatureJSONRequestBody defines body for CreateDigestSignature for application/json ContentType.
-type CreateDigestSignatureJSONRequestBody = CreateDigestSignatureRequest
-
-// ApproveDigestSignatureJSONRequestBody defines body for ApproveDigestSignature for application/json ContentType.
-type ApproveDigestSignatureJSONRequestBody = TotpCode
-
 // UploadP7mMultipartRequestBody defines body for UploadP7m for multipart/form-data ContentType.
 type UploadP7mMultipartRequestBody UploadP7mMultipartBody
 
@@ -551,6 +767,21 @@ type CreateDigestTimestampJSONRequestBody = CreateDigestTimestampRequest
 
 // ServerInterface represents all server handlers.
 type ServerInterface interface {
+	// Authorize one digest with a TOTP code or an active automatic signing grant
+	// (POST /csc/v2/credentials/authorize)
+	CscAuthorize(w http.ResponseWriter, r *http.Request)
+	// Get a signing credential owned by the caller
+	// (POST /csc/v2/credentials/info)
+	CscCredentialInfo(w http.ResponseWriter, r *http.Request)
+	// List signing credentials owned by the caller
+	// (POST /csc/v2/credentials/list)
+	CscListCredentials(w http.ResponseWriter, r *http.Request)
+	// Discover the CSC digest signing profile
+	// (POST /csc/v2/info)
+	CscInfo(w http.ResponseWriter, r *http.Request)
+	// Sign one previously authorized digest synchronously
+	// (POST /csc/v2/signatures/signHash)
+	CscSignHash(w http.ResponseWriter, r *http.Request)
 
 	// (GET /healthz)
 	Health(w http.ResponseWriter, r *http.Request)
@@ -618,14 +849,8 @@ type ServerInterface interface {
 	// (GET /v1/signatures/digest)
 	ListDigestSignatures(w http.ResponseWriter, r *http.Request)
 
-	// (POST /v1/signatures/digest)
-	CreateDigestSignature(w http.ResponseWriter, r *http.Request, params CreateDigestSignatureParams)
-
 	// (GET /v1/signatures/digest/{requestId})
 	GetDigestSignature(w http.ResponseWriter, r *http.Request, requestId string)
-
-	// (POST /v1/signatures/digest/{requestId}/approve)
-	ApproveDigestSignature(w http.ResponseWriter, r *http.Request, requestId string)
 
 	// (GET /v1/signatures/p7m)
 	ListP7m(w http.ResponseWriter, r *http.Request)
@@ -641,9 +866,6 @@ type ServerInterface interface {
 
 	// (GET /v1/signatures/p7m/{jobId}/download)
 	DownloadP7m(w http.ResponseWriter, r *http.Request, jobId DocumentJobId)
-	// Read the public certificate for an explicitly authorized automatic signing credential
-	// (GET /v1/signing-credentials/{credentialId}/certificate)
-	GetSigningCredentialCertificate(w http.ResponseWriter, r *http.Request, credentialId string)
 	// Obtain an RFC 3161 timestamp token for a file digest
 	// (POST /v1/timestamps/digest)
 	CreateDigestTimestamp(w http.ResponseWriter, r *http.Request)
@@ -657,6 +879,100 @@ type ServerInterfaceWrapper struct {
 }
 
 type MiddlewareFunc func(http.Handler) http.Handler
+
+// CscAuthorize operation middleware
+func (siw *ServerInterfaceWrapper) CscAuthorize(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CscAuthorize(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CscCredentialInfo operation middleware
+func (siw *ServerInterfaceWrapper) CscCredentialInfo(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CscCredentialInfo(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CscListCredentials operation middleware
+func (siw *ServerInterfaceWrapper) CscListCredentials(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CscListCredentials(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CscInfo operation middleware
+func (siw *ServerInterfaceWrapper) CscInfo(w http.ResponseWriter, r *http.Request) {
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CscInfo(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
+
+// CscSignHash operation middleware
+func (siw *ServerInterfaceWrapper) CscSignHash(w http.ResponseWriter, r *http.Request) {
+
+	ctx := r.Context()
+
+	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
+
+	r = r.WithContext(ctx)
+
+	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		siw.Handler.CscSignHash(w, r)
+	}))
+
+	for _, middleware := range siw.HandlerMiddlewares {
+		handler = middleware(handler)
+	}
+
+	handler.ServeHTTP(w, r)
+}
 
 // Health operation middleware
 func (siw *ServerInterfaceWrapper) Health(w http.ResponseWriter, r *http.Request) {
@@ -1420,52 +1736,6 @@ func (siw *ServerInterfaceWrapper) ListDigestSignatures(w http.ResponseWriter, r
 	handler.ServeHTTP(w, r)
 }
 
-// CreateDigestSignature operation middleware
-func (siw *ServerInterfaceWrapper) CreateDigestSignature(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	// Parameter object where we will unmarshal all parameters from the context
-	var params CreateDigestSignatureParams
-
-	headers := r.Header
-
-	// ------------- Optional header parameter "X-TOTP-Code" -------------
-	if valueList, found := headers[http.CanonicalHeaderKey("X-TOTP-Code")]; found {
-		var XTOTPCode string
-		n := len(valueList)
-		if n != 1 {
-			siw.ErrorHandlerFunc(w, r, &TooManyValuesForParamError{ParamName: "X-TOTP-Code", Count: n})
-			return
-		}
-
-		err = runtime.BindStyledParameterWithOptions("simple", "X-TOTP-Code", valueList[0], &XTOTPCode, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationHeader, Explode: false, Required: false})
-		if err != nil {
-			siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "X-TOTP-Code", Err: err})
-			return
-		}
-
-		params.XTOTPCode = &XTOTPCode
-
-	}
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.CreateDigestSignature(w, r, params)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
 // GetDigestSignature operation middleware
 func (siw *ServerInterfaceWrapper) GetDigestSignature(w http.ResponseWriter, r *http.Request) {
 
@@ -1488,37 +1758,6 @@ func (siw *ServerInterfaceWrapper) GetDigestSignature(w http.ResponseWriter, r *
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.GetDigestSignature(w, r, requestId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// ApproveDigestSignature operation middleware
-func (siw *ServerInterfaceWrapper) ApproveDigestSignature(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "requestId" -------------
-	var requestId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "requestId", r.PathValue("requestId"), &requestId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "requestId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.ApproveDigestSignature(w, r, requestId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1652,37 +1891,6 @@ func (siw *ServerInterfaceWrapper) DownloadP7m(w http.ResponseWriter, r *http.Re
 
 	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		siw.Handler.DownloadP7m(w, r, jobId)
-	}))
-
-	for _, middleware := range siw.HandlerMiddlewares {
-		handler = middleware(handler)
-	}
-
-	handler.ServeHTTP(w, r)
-}
-
-// GetSigningCredentialCertificate operation middleware
-func (siw *ServerInterfaceWrapper) GetSigningCredentialCertificate(w http.ResponseWriter, r *http.Request) {
-
-	var err error
-
-	// ------------- Path parameter "credentialId" -------------
-	var credentialId string
-
-	err = runtime.BindStyledParameterWithOptions("simple", "credentialId", r.PathValue("credentialId"), &credentialId, runtime.BindStyledParameterOptions{ParamLocation: runtime.ParamLocationPath, Explode: false, Required: true})
-	if err != nil {
-		siw.ErrorHandlerFunc(w, r, &InvalidParamFormatError{ParamName: "credentialId", Err: err})
-		return
-	}
-
-	ctx := r.Context()
-
-	ctx = context.WithValue(ctx, BearerAuthScopes, []string{})
-
-	r = r.WithContext(ctx)
-
-	handler := http.Handler(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		siw.Handler.GetSigningCredentialCertificate(w, r, credentialId)
 	}))
 
 	for _, middleware := range siw.HandlerMiddlewares {
@@ -1832,6 +2040,11 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 		ErrorHandlerFunc:   options.ErrorHandlerFunc,
 	}
 
+	m.HandleFunc("POST "+options.BaseURL+"/csc/v2/credentials/authorize", wrapper.CscAuthorize)
+	m.HandleFunc("POST "+options.BaseURL+"/csc/v2/credentials/info", wrapper.CscCredentialInfo)
+	m.HandleFunc("POST "+options.BaseURL+"/csc/v2/credentials/list", wrapper.CscListCredentials)
+	m.HandleFunc("POST "+options.BaseURL+"/csc/v2/info", wrapper.CscInfo)
+	m.HandleFunc("POST "+options.BaseURL+"/csc/v2/signatures/signHash", wrapper.CscSignHash)
 	m.HandleFunc("GET "+options.BaseURL+"/healthz", wrapper.Health)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/activation/totp", wrapper.GetTotpStatus)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/activation/totp", wrapper.StartTotpEnrollment)
@@ -1854,15 +2067,12 @@ func HandlerWithOptions(si ServerInterface, options StdHTTPServerOptions) http.H
 	m.HandleFunc("GET "+options.BaseURL+"/v1/settings/tsa", wrapper.GetTsaSettings)
 	m.HandleFunc("PUT "+options.BaseURL+"/v1/settings/tsa", wrapper.UpdateTsaSettings)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/digest", wrapper.ListDigestSignatures)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/signatures/digest", wrapper.CreateDigestSignature)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/digest/{requestId}", wrapper.GetDigestSignature)
-	m.HandleFunc("POST "+options.BaseURL+"/v1/signatures/digest/{requestId}/approve", wrapper.ApproveDigestSignature)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/p7m", wrapper.ListP7m)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/signatures/p7m", wrapper.UploadP7m)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/p7m/{jobId}", wrapper.GetP7m)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/signatures/p7m/{jobId}/approve", wrapper.ApproveP7m)
 	m.HandleFunc("GET "+options.BaseURL+"/v1/signatures/p7m/{jobId}/download", wrapper.DownloadP7m)
-	m.HandleFunc("GET "+options.BaseURL+"/v1/signing-credentials/{credentialId}/certificate", wrapper.GetSigningCredentialCertificate)
 	m.HandleFunc("POST "+options.BaseURL+"/v1/timestamps/digest", wrapper.CreateDigestTimestamp)
 
 	return m

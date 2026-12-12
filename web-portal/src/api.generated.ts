@@ -4,6 +4,91 @@
  */
 
 export interface paths {
+    "/csc/v2/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Discover the CSC digest signing profile */
+        post: operations["cscInfo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/csc/v2/credentials/list": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** List signing credentials owned by the caller */
+        post: operations["cscListCredentials"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/csc/v2/credentials/info": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Get a signing credential owned by the caller */
+        post: operations["cscCredentialInfo"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/csc/v2/credentials/authorize": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Authorize one digest with a TOTP code or an active automatic signing grant */
+        post: operations["cscAuthorize"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/csc/v2/signatures/signHash": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Sign one previously authorized digest synchronously */
+        post: operations["cscSignHash"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/healthz": {
         parameters: {
             query?: never;
@@ -100,23 +185,6 @@ export interface paths {
         put?: never;
         /** Create a service account with one dedicated signing credential */
         post: operations["createServiceAccount"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/signing-credentials/{credentialId}/certificate": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /** Read the public certificate for an explicitly authorized automatic signing credential */
-        get: operations["getSigningCredentialCertificate"];
-        put?: never;
-        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -276,8 +344,7 @@ export interface paths {
         };
         get: operations["listDigestSignatures"];
         put?: never;
-        /** @description Requires a fresh TOTP code unless the authenticated service account has an explicit automatic signing grant for the credential. */
-        post: operations["createDigestSignature"];
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -294,22 +361,6 @@ export interface paths {
         get: operations["getDigestSignature"];
         put?: never;
         post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/signatures/digest/{requestId}/approve": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["approveDigestSignature"];
         delete?: never;
         options?: never;
         head?: never;
@@ -431,6 +482,122 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        CscInfoRequest: {
+            lang?: string;
+        };
+        CscServiceInfo: {
+            specs: string;
+            name: string;
+            logo: string;
+            region: string;
+            lang: string;
+            description: string;
+            authType: string[];
+            oauth2Issuer: string;
+            methods: string[];
+            supportedHashTypes: string[];
+            signAlgorithms: {
+                algos: string[];
+            };
+            signature_formats: {
+                formats: string[];
+            };
+            conformance_levels: string[];
+        };
+        CscCredentialOptions: {
+            /**
+             * @default single
+             * @enum {string}
+             */
+            certificates: "none" | "single" | "chain";
+            certInfo?: boolean;
+            authInfo?: boolean;
+            lang?: string;
+            clientData?: string;
+        };
+        CscListRequest: components["schemas"]["CscCredentialOptions"] & {
+            credentialInfo?: boolean;
+            onlyValid?: boolean;
+        };
+        CscCredentialInfoRequest: components["schemas"]["CscCredentialOptions"] & {
+            credentialID: string;
+        };
+        CscCredentialList: {
+            credentialIDs: string[];
+            credentialInfos?: (components["schemas"]["CscCredential"] & {
+                credentialID: string;
+            })[];
+            onlyValid?: boolean;
+        };
+        CscCredential: {
+            /** @enum {string} */
+            SCAL: "2";
+            /** @enum {integer} */
+            multisign: 1;
+            lang?: string;
+            key: {
+                status: string;
+                algo: string[];
+                len: number;
+                curve?: string;
+            };
+            cert: {
+                certificates?: string[];
+                issuerDN?: string;
+                subjectDN?: string;
+                serialNumber?: string;
+                validFrom?: string;
+                validTo?: string;
+                qcStatements?: string[];
+            };
+            auth: {
+                mode: string;
+                expression?: string;
+                objects?: {
+                    id?: string;
+                    type?: string;
+                    format?: string;
+                    generator?: string;
+                    label?: string;
+                }[];
+            };
+        };
+        CscAuthorizationRequest: {
+            credentialID: string;
+            /** @enum {integer} */
+            numSignatures: 1;
+            hashes: string[];
+            hashAlgorithmOID: string;
+            /** @description A TOTP object for interactive approval. Omit for an active automatic signing grant. */
+            authData?: {
+                /** @enum {string} */
+                id: "OTP";
+                value: string;
+            }[];
+            description?: string;
+            clientData?: string;
+        };
+        CscAuthorization: {
+            SAD: string;
+            expiresIn: number;
+        };
+        CscSignHashRequest: {
+            credentialID: string;
+            SAD: string;
+            hashes: string[];
+            hashAlgorithmOID?: string;
+            signAlgo: string;
+            /** @enum {string} */
+            operationMode?: "S";
+            clientData?: string;
+        };
+        CscSignatures: {
+            signatures: string[];
+        };
+        CscError: {
+            error: string;
+            error_description: string;
+        };
         AutomaticSigningAuthorization: {
             /** Format: uuid */
             grantId: string;
@@ -476,12 +643,6 @@ export interface components {
         CreatedServiceAccount: {
             account: components["schemas"]["ManagedServiceAccount"];
             clientSecret: string;
-        };
-        SigningCredentialCertificate: {
-            credentialId: string;
-            keyId: string;
-            certificatePem: string;
-            chainPem: string;
         };
         KeyCapability: {
             algorithm: components["schemas"]["KeyAlgorithm"];
@@ -566,13 +727,6 @@ export interface components {
         HashAlgorithm: "SHA-256" | "SHA-512";
         /** @enum {string} */
         SignatureScheme: "RSASSA-PKCS1-v1_5" | "ECDSA";
-        CreateDigestSignatureRequest: {
-            credentialId: string;
-            /** @description Standard Base64 encoding of 32 prehashed bytes for SHA-256 or 64 for SHA-512 */
-            digest: string;
-            hashAlgorithm: components["schemas"]["HashAlgorithm"];
-            signatureScheme: components["schemas"]["SignatureScheme"];
-        };
         SignatureRequest: {
             requestId: string;
             credentialId: string;
@@ -584,12 +738,8 @@ export interface components {
             expiresAt: string;
             /** @enum {string} */
             status: "PENDING" | "SIGNED" | "EXPIRED";
-            /** @description Standard Base64 signature. ECDSA signatures use ASN.1 DER, present after approval */
+            /** @description Standard Base64 signature. ECDSA signatures use ASN.1 DER. Present for completed signatures. */
             signature?: string;
-        };
-        SignedDigest: components["schemas"]["SignatureRequest"] & {
-            /** @description Standard Base64 signature. ECDSA signatures use ASN.1 DER */
-            signature: string;
         };
         UpdateTsaSettings: {
             /** @description An authorized TSA URL, or an empty string to restore the deployment default */
@@ -679,6 +829,175 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    cscInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CscInfoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful CSC response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscServiceInfo"];
+                };
+            };
+            /** @description CSC error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscError"];
+                };
+            };
+        };
+    };
+    cscListCredentials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["CscListRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful CSC response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscCredentialList"];
+                };
+            };
+            /** @description CSC error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscError"];
+                };
+            };
+        };
+    };
+    cscCredentialInfo: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CscCredentialInfoRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful CSC response */
+            200: {
+                headers: {
+                    /** @description Identifier of the SignBird key associated with the credential */
+                    "X-SignBird-Key-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscCredential"];
+                };
+            };
+            /** @description CSC error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscError"];
+                };
+            };
+        };
+    };
+    cscAuthorize: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CscAuthorizationRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful CSC response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscAuthorization"];
+                };
+            };
+            /** @description CSC error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscError"];
+                };
+            };
+        };
+    };
+    cscSignHash: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CscSignHashRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful CSC response */
+            200: {
+                headers: {
+                    /** @description Identifier of the persisted SignBird signature history entry */
+                    "X-SignBird-Request-Id"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscSignatures"];
+                };
+            };
+            /** @description CSC error response */
+            default: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["CscError"];
+                };
+            };
+        };
+    };
     health: {
         parameters: {
             query?: never;
@@ -830,29 +1149,6 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["CreatedServiceAccount"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    getSigningCredentialCertificate: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                credentialId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Public certificate and chain */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SigningCredentialCertificate"];
                 };
             };
             default: components["responses"]["Error"];
@@ -1208,43 +1504,6 @@ export interface operations {
             default: components["responses"]["Error"];
         };
     };
-    createDigestSignature: {
-        parameters: {
-            query?: never;
-            header?: {
-                /** @description Fresh six-digit authenticator code for interactive signing. Omit for an explicitly authorized service account. */
-                "X-TOTP-Code"?: string;
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["CreateDigestSignatureRequest"];
-            };
-        };
-        responses: {
-            /** @description Digest signed successfully */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SignedDigest"];
-                };
-            };
-            /** @description Automatic signing is not authorized for this identity and credential. */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Error"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
     getDigestSignature: {
         parameters: {
             query?: never;
@@ -1255,33 +1514,6 @@ export interface operations {
             cookie?: never;
         };
         requestBody?: never;
-        responses: {
-            /** @description Operation accepted */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["SignatureRequest"];
-                };
-            };
-            default: components["responses"]["Error"];
-        };
-    };
-    approveDigestSignature: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                requestId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TotpCode"];
-            };
-        };
         responses: {
             /** @description Operation accepted */
             200: {

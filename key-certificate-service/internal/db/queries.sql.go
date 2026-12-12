@@ -143,7 +143,7 @@ func (q *Queries) GetOwnedKey(ctx context.Context, arg GetOwnedKeyParams) (Key, 
 }
 
 const getOwnedSigningCredential = `-- name: GetOwnedSigningCredential :one
-SELECT k.key_id, k.object_ref, k.public_key, k.algorithm
+SELECT k.key_id, k.object_ref, k.public_key, k.algorithm, c.certificate_pem, c.chain_pem
 FROM signing_credentials sc
 JOIN keys k ON k.key_id = sc.key_id
 JOIN users u ON u.user_id = k.owner_user_id
@@ -160,10 +160,12 @@ type GetOwnedSigningCredentialParams struct {
 }
 
 type GetOwnedSigningCredentialRow struct {
-	KeyID     string
-	ObjectRef string
-	PublicKey string
-	Algorithm string
+	KeyID          string
+	ObjectRef      string
+	PublicKey      string
+	Algorithm      string
+	CertificatePem string
+	ChainPem       string
 }
 
 func (q *Queries) GetOwnedSigningCredential(ctx context.Context, arg GetOwnedSigningCredentialParams) (GetOwnedSigningCredentialRow, error) {
@@ -174,6 +176,8 @@ func (q *Queries) GetOwnedSigningCredential(ctx context.Context, arg GetOwnedSig
 		&i.ObjectRef,
 		&i.PublicKey,
 		&i.Algorithm,
+		&i.CertificatePem,
+		&i.ChainPem,
 	)
 	return i, err
 }
@@ -368,6 +372,63 @@ func (q *Queries) ListOwnedKeys(ctx context.Context, arg ListOwnedKeysParams) ([
 			&i.RequestID,
 			&i.Algorithm,
 			&i.Alias,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
+const listOwnedSigningCredentials = `-- name: ListOwnedSigningCredentials :many
+SELECT sc.credential_id, k.algorithm, c.certificate_pem, c.chain_pem
+FROM signing_credentials sc
+JOIN keys k ON k.key_id = sc.key_id
+JOIN users u ON u.user_id = k.owner_user_id
+JOIN certificates c ON c.certificate_id = sc.certificate_id AND c.key_id = sc.key_id
+WHERE u.issuer = $1 AND u.subject = $2 AND sc.credential_id > $3
+  AND k.status = 'ACTIVE' AND k.keystore_id = 'pkcs12-test'
+  AND c.not_before <= now() AND c.not_after > now()
+ORDER BY sc.credential_id
+LIMIT $4
+`
+
+type ListOwnedSigningCredentialsParams struct {
+	Issuer   string
+	Subject  string
+	AfterID  string
+	PageSize int32
+}
+
+type ListOwnedSigningCredentialsRow struct {
+	CredentialID   string
+	Algorithm      string
+	CertificatePem string
+	ChainPem       string
+}
+
+func (q *Queries) ListOwnedSigningCredentials(ctx context.Context, arg ListOwnedSigningCredentialsParams) ([]ListOwnedSigningCredentialsRow, error) {
+	rows, err := q.db.Query(ctx, listOwnedSigningCredentials,
+		arg.Issuer,
+		arg.Subject,
+		arg.AfterID,
+		arg.PageSize,
+	)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	var items []ListOwnedSigningCredentialsRow
+	for rows.Next() {
+		var i ListOwnedSigningCredentialsRow
+		if err := rows.Scan(
+			&i.CredentialID,
+			&i.Algorithm,
+			&i.CertificatePem,
+			&i.ChainPem,
 		); err != nil {
 			return nil, err
 		}

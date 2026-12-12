@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httputil"
 	"net/url"
+	"strings"
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 )
@@ -16,6 +17,9 @@ type apiService struct {
 	upstream   http.Handler
 	activation http.Handler
 	documents  http.Handler
+	cscIssuer  string
+	cscRegion  string
+	cscLogoURL string
 }
 
 func keyServiceProxy(secret string) http.Handler {
@@ -29,8 +33,12 @@ func internalProxy(secret, host, serviceName string) http.Handler {
 			request.SetURL(target)
 			request.Out.Header.Set("X-SignBird-Service-Token", secret)
 		},
-		ErrorHandler: func(w http.ResponseWriter, _ *http.Request, err error) {
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			log.Printf("%s: %v", serviceName, err)
+			if strings.HasPrefix(r.URL.Path, "/csc/v2/") {
+				writeCSCError(w, http.StatusBadGateway, "server_error", serviceName+" unavailable")
+				return
+			}
 			writeJSON(w, http.StatusBadGateway, Error{Message: serviceName + " unavailable"})
 		},
 	}
@@ -72,15 +80,7 @@ func (s *apiService) ListDigestSignatures(w http.ResponseWriter, r *http.Request
 	s.forwardActivation(w, r)
 }
 
-func (s *apiService) CreateDigestSignature(w http.ResponseWriter, r *http.Request, _ CreateDigestSignatureParams) {
-	s.forwardActivation(w, r)
-}
-
 func (s *apiService) GetDigestSignature(w http.ResponseWriter, r *http.Request, _ string) {
-	s.forwardActivation(w, r)
-}
-
-func (s *apiService) ApproveDigestSignature(w http.ResponseWriter, r *http.Request, _ string) {
 	s.forwardActivation(w, r)
 }
 
@@ -178,10 +178,6 @@ func (s *apiService) ListServiceAccounts(w http.ResponseWriter, r *http.Request)
 }
 
 func (s *apiService) CreateServiceAccount(w http.ResponseWriter, r *http.Request) {
-	s.forwardActivation(w, r)
-}
-
-func (s *apiService) GetSigningCredentialCertificate(w http.ResponseWriter, r *http.Request, _ string) {
 	s.forwardActivation(w, r)
 }
 

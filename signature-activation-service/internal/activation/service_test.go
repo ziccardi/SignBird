@@ -72,8 +72,12 @@ func TestApprovalLifecycle(t *testing.T) {
 	const keyID = "00000000000000000000000000000001"
 	const credentialID = "00000000000000000000000000000002"
 	signed := 0
+	failSigner := false
 	s := service{pool: pool, box: box, signer: testSigner{client: &http.Client{
 		Transport: signerTransport(func(r *http.Request) (*http.Response, error) {
+			if r.URL.Path == "/internal/signing-credentials" {
+				return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader("[]"))}, nil
+			}
 			if strings.HasPrefix(r.URL.Path, "/internal/queued-signing-credentials/") &&
 				(r.Header.Get("X-SignBird-Owner-Subject") != "dmF1bHQ" || r.Header.Get("X-SignBird-Owner-Issuer") != "aXNzdWVy") {
 				t.Fatal("delegated signer did not receive the registered owner")
@@ -85,6 +89,9 @@ func TestApprovalLifecycle(t *testing.T) {
 				}
 				if payload["digest"] != digest || payload["keyId"] != keyID || payload["hashAlgorithm"] != "SHA-512" || payload["signatureScheme"] != "ECDSA" {
 					t.Fatalf("signer received an unapproved payload: %v", payload)
+				}
+				if failSigner {
+					return &http.Response{StatusCode: 500, Body: io.NopCloser(strings.NewReader(""))}, nil
 				}
 				signed++
 			}
@@ -140,47 +147,57 @@ func TestApprovalLifecycle(t *testing.T) {
 		}
 	}
 
-	input := `{"credentialId":"` + credentialID + `","digest":"` + digest + `","hashAlgorithm":"SHA-512","signatureScheme":"ECDSA"}`
 	const path = "/v1/signatures/digest"
-	call("alice", "POST", path, input, 403)
-	call("alice", "POST", path, input, 400, changeCode)
-	call("alice", "POST", path, strings.Replace(input, "SHA-512", "SHA-256", 1), 400, approvalCode)
-	call("alice", "POST", path, strings.Replace(input, "ECDSA", "RSASSA-PKCS1-v1_5", 1), 400, approvalCode)
-	var result signatureRequest
-	read(call("alice", "POST", path, input, 200, approvalCode), &result)
+	const cscAuthorizePath = "/csc/v2/credentials/authorize"
+	const cscSignPath = "/csc/v2/signatures/signHash"
+	cscDigest := `"credentialID":"` + credentialID + `","hashes":["` + digest + `"]`
+	automaticCSCInput := `{` + cscDigest + `,"numSignatures":1,"hashAlgorithmOID":"` + cscSHA512 + `"}`
+	interactiveInput := func(code string) string {
+		return strings.TrimSuffix(automaticCSCInput, "}") + `,"authData":[{"id":"OTP","value":"` + code + `"}]}`
+	}
+	signInput := func(sad string) string {
+		return `{` + cscDigest + `,"SAD":"` + sad + `","signAlgo":"` + cscECDSA512 + `"}`
+	}
+	type authorizationResponse struct {
+		SAD       string
+		ExpiresIn int
+	}
+	var sad authorizationResponse
+	call("alice", "POST", path, "{}", 405)
+	call("alice", "POST", cscAuthorizePath, automaticCSCInput, 403)
+	call("alice", "POST", cscAuthorizePath, interactiveInput(changeCode), 400)
+	call("alice", "POST", cscAuthorizePath, strings.Replace(interactiveInput(approvalCode), cscSHA512, cscSHA256, 1), 400)
+	read(call("alice", "POST", cscAuthorizePath, interactiveInput(approvalCode), 200), &sad)
+	response := call("alice", "POST", cscSignPath, signInput(sad.SAD), 200)
+	detailPath := path + "/" + response.Header().Get("X-SignBird-Request-Id")
+	var result, stored signatureRequest
+	read(call("alice", "GET", detailPath, "", 200), &result)
 	if result.Status != "SIGNED" || result.HashAlgorithm != "SHA-512" || result.SignatureScheme != "ECDSA" || result.Signature == "" || signed != 1 {
 		t.Fatalf("unexpected signature result: %+v, internal signing calls: %d", result, signed)
 	}
-	detailPath := path + "/" + result.ID
 	call("bob", "GET", detailPath, "", 404)
-	var stored signatureRequest
-	read(call("alice", "GET", detailPath, "", 200), &stored)
-	if stored.Signature != result.Signature {
-		t.Fatal("stored signature did not match the synchronous response")
-	}
 	for range 5 {
-		call("alice", "POST", path, input, 400, approvalCode)
+		call("alice", "POST", cscAuthorizePath, interactiveInput(approvalCode), 400)
 	}
-	call("alice", "POST", path, input, 429, approvalCode)
-	if signed != 1 {
-		t.Fatalf("expected a single invocation of the signer, got %d", signed)
-	}
-	// Automatic signing requires the exact issuer, subject, client and credential grant.
-	call("job", "POST", path, input, 403)
+	call("alice", "POST", cscAuthorizePath, interactiveInput(approvalCode), 429)
+
+	// A direct grant binds the verified issuer, subject, client and credential.
+	call("job", "POST", cscAuthorizePath, automaticCSCInput, 403)
 	if _, err := pool.Exec(ctx, `INSERT INTO automatic_signing_grants (issuer,subject,client_id,credential_id,status) VALUES
 		('issuer', 'job', 'test-client', $1, 'ACTIVE')`, credentialID); err != nil {
 		t.Fatal(err)
 	}
-	call("job", "POST", path, strings.Replace(input, credentialID, keyID, 1), 403)
-	call("alice", "POST", path, input, 403)
-	call("job", "POST", path, strings.Replace(input, "ECDSA", "RSASSA-PKCS1-v1_5", 1), 400)
-	var automatic signatureRequest
-	read(call("job", "POST", path, input, 200), &automatic)
-	if automatic.Status != "SIGNED" || signed != 2 {
-		t.Fatalf("unexpected automatic signature: %+v, signing calls: %d", automatic, signed)
-	}
-	call("job", "GET", path+"/"+automatic.ID, "", 200)
-	call("alice", "GET", path+"/"+automatic.ID, "", 404)
+	call("job", "POST", cscAuthorizePath, strings.Replace(automaticCSCInput, credentialID, keyID, 1), 403)
+	read(call("job", "POST", cscAuthorizePath, automaticCSCInput, 200), &sad)
+	call("job", "POST", cscSignPath, strings.Replace(signInput(sad.SAD), cscECDSA512, cscRSA512, 1), 400)
+	response = call("job", "POST", cscSignPath, signInput(sad.SAD), 200)
+	automaticID := response.Header().Get("X-SignBird-Request-Id")
+	call("job", "GET", path+"/"+automaticID, "", 200)
+	call("alice", "GET", path+"/"+automaticID, "", 404)
+	read(call("job", "POST", cscAuthorizePath, automaticCSCInput, 200), &sad)
+	failSigner = true
+	call("job", "POST", cscSignPath, signInput(sad.SAD), 502)
+	failSigner = false
 	var allowed, denied, failed int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FILTER (WHERE outcome='SIGNED'),
 		count(*) FILTER (WHERE outcome='DENIED'), count(*) FILTER (WHERE outcome='FAILED')
@@ -193,17 +210,16 @@ func TestApprovalLifecycle(t *testing.T) {
 	if _, err := pool.Exec(ctx, "DELETE FROM automatic_signing_grants WHERE subject='job'"); err != nil {
 		t.Fatal(err)
 	}
-	call("job", "POST", path, input, 403)
+	call("job", "POST", cscAuthorizePath, automaticCSCInput, 403)
 	if signed != 2 {
-		t.Fatal("revoked grant reached the signer")
+		t.Fatal("an unauthorized attempt reached the signer")
 	}
 
 	const accountsPath = "/v1/admin/service-accounts"
-	const certificatePath = "/v1/signing-credentials/" + credentialID + "/certificate"
 	payload := `{"clientId":"test-client","credentialId":"` + credentialID + `"}`
 	call("job", "GET", accountsPath, "", 403)
 	call("job", "POST", accountsPath, payload, 403)
-	call("job", "GET", certificatePath, "", 404)
+	call("job", "GET", "/v1/signing-credentials/"+credentialID+"/certificate", "", 404)
 
 	var provisionedID string
 	keycloak := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -220,6 +236,11 @@ func TestApprovalLifecycle(t *testing.T) {
 			}
 			provisionedID = client.ID
 			w.WriteHeader(http.StatusCreated)
+		case r.Method == http.MethodGet && r.URL.Path == "/admin/realms/test/client-scopes":
+			reply(w, 200, []map[string]any{{"id": "test-scope", "name": "service", "protocol": "openid-connect",
+				"attributes": map[string]string{"include.in.token.scope": "true"}}})
+		case r.Method == http.MethodPut && r.URL.Path == "/admin/realms/test/clients/"+provisionedID+"/optional-client-scopes/test-scope":
+			w.WriteHeader(http.StatusNoContent)
 		case r.URL.Path == "/admin/realms/test/clients/"+provisionedID+"/service-account-user":
 			reply(w, 200, map[string]string{"id": "job"})
 		case r.URL.Path == "/admin/realms/test/users":
@@ -272,9 +293,8 @@ func TestApprovalLifecycle(t *testing.T) {
 	call("vault", "PUT", actionPath, `{"status":"SUSPENDED"}`, 409)
 
 	tokenIssuer = s.provisioner.issuer
-	call("job", "GET", certificatePath, "", 200)
 	call("job", "PUT", actionPath, `{"status":"ACTIVE"}`, 404)
-	call("job", "POST", path, input, 403)
+	call("job", "POST", cscAuthorizePath, automaticCSCInput, 403)
 	tokenIssuer = "issuer"
 
 	var vaultEnrollment map[string]string
@@ -289,28 +309,57 @@ func TestApprovalLifecycle(t *testing.T) {
 		return `{"status":"ACTIVE","code":"` + otp(vaultSeed, counter) + `"}`
 	}
 	call("vault", "PUT", actionPath, activate(vaultCounter), 200)
-	jobSign := func(status int) *httptest.ResponseRecorder {
+	jobCSC := func(endpoint, payload string, status int) *httptest.ResponseRecorder {
 		tokenIssuer = s.provisioner.issuer
 		defer func() { tokenIssuer = "issuer" }()
-		return call("job", "POST", path, input, status)
+		return call("job", "POST", endpoint, payload, status)
 	}
-	var delegated signatureRequest
-	read(jobSign(200), &delegated)
+	var visible struct{ CredentialIDs []string }
+	read(jobCSC("/csc/v2/credentials/list", "{}", 200), &visible)
+	if len(visible.CredentialIDs) != 1 || visible.CredentialIDs[0] != credentialID {
+		t.Fatal("CSC did not list the credential delegated to the service account")
+	}
+	var serviceSAD authorizationResponse
+	read(jobCSC(cscAuthorizePath, automaticCSCInput, 200), &serviceSAD)
+	delegated := jobCSC(cscSignPath, signInput(serviceSAD.SAD), 200)
+	delegatedID := delegated.Header().Get("X-SignBird-Request-Id")
+	read(jobCSC(cscAuthorizePath, automaticCSCInput, 200), &serviceSAD)
+	staleSAD := serviceSAD.SAD
 	call("vault", "PUT", actionPath, `{"status":"SUSPENDED"}`, 200)
 	call("vault", "PUT", actionPath, `{"status":"SUSPENDED"}`, 200)
-	jobSign(403)
+	jobCSC(cscAuthorizePath, automaticCSCInput, 403)
+	read(jobCSC("/csc/v2/credentials/list", "{}", 200), &visible)
+	if len(visible.CredentialIDs) != 0 {
+		t.Fatal("CSC listed a suspended delegated credential")
+	}
 	if signed != 3 {
 		t.Fatal("pending or suspended grant reached the signer")
 	}
 	call("vault", "PUT", actionPath, activate(vaultCounter), 400)
 	call("vault", "PUT", actionPath, activate(vaultCounter+1), 200)
-	jobSign(200)
 	tokenIssuer = s.provisioner.issuer
-	call("job", "GET", path+"/"+delegated.ID, "", 200)
+	call("job", "GET", path+"/"+delegatedID, "", 200)
 	tokenIssuer = "issuer"
 	var events int
 	if err := pool.QueryRow(ctx, `SELECT count(*) FROM automatic_signing_authorization_audit WHERE owner_subject='vault'`).Scan(&events); err != nil || events != 3 {
 		t.Fatalf("expected three owner transitions, got %d: %v", events, err)
+	}
+
+	beforeCSC := signed
+	jobCSC(cscSignPath, signInput(staleSAD), 403)
+	read(jobCSC(cscAuthorizePath, automaticCSCInput, 200), &serviceSAD)
+	resultCSC := jobCSC(cscSignPath, signInput(serviceSAD.SAD), 200)
+	idCSC := resultCSC.Header().Get("X-SignBird-Request-Id")
+	jobCSC(cscSignPath, signInput(serviceSAD.SAD), 400)
+	if signed != beforeCSC+1 {
+		t.Fatal("automatic CSC must sign once with a current SAD")
+	}
+	tokenIssuer = s.provisioner.issuer
+	call("job", "GET", path+"/"+idCSC, "", 200)
+	tokenIssuer = "issuer"
+	var automaticOutcome string
+	if err := pool.QueryRow(ctx, "SELECT outcome FROM automatic_signing_audit WHERE request_id=$1", idCSC).Scan(&automaticOutcome); err != nil || automaticOutcome != "SIGNED" {
+		t.Fatalf("unexpected CSC automatic signing audit: %s (%v)", automaticOutcome, err)
 	}
 
 	const usersPath = "/v1/admin/users"
@@ -355,6 +404,56 @@ func TestApprovalLifecycle(t *testing.T) {
 	tokenIssuer = "issuer"
 	call("alice", "GET", detailPath, "", 200)
 
+	read(call("csc-owner", "POST", "/v1/activation/totp", "", 200), &enrollment)
+	cscSeed, err := base32.StdEncoding.WithPadding(base32.NoPadding).DecodeString(enrollment["secret"])
+	if err != nil {
+		t.Fatal(err)
+	}
+	cscCounter := time.Now().Unix() / 30
+	call("csc-owner", "POST", "/v1/activation/totp/confirm", body(otp(cscSeed, cscCounter-1)), 200)
+	authorization := func(counter int64) string { return interactiveInput(otp(cscSeed, counter)) }
+	read(call("csc-owner", "POST", cscAuthorizePath, authorization(cscCounter), 200), &sad)
+	if sad.SAD == "" || sad.ExpiresIn != cscSADExpiry {
+		t.Fatal("CSC did not return a valid SAD")
+	}
+	cscSign := `{` + cscDigest + `,"SAD":"` + sad.SAD + `","signAlgo":"` + cscECDSA512 + `"}`
+	call("csc-owner", "POST", cscAuthorizePath, authorization(cscCounter), 400)
+	call("csc-owner", "POST", cscSignPath, strings.Replace(cscSign, digest, base64.StdEncoding.EncodeToString(make([]byte, 64)), 1), 400)
+	call("csc-owner", "POST", cscSignPath, strings.Replace(cscSign, cscECDSA512, cscRSA512, 1), 400)
+	call("csc-owner", "POST", cscSignPath, strings.Replace(cscSign, credentialID, keyID, 1), 400)
+	call("bob", "POST", cscSignPath, cscSign, 400)
+	otherClient := httptest.NewRequest(http.MethodPost, cscSignPath, strings.NewReader(cscSign))
+	otherClient = otherClient.WithContext(context.WithValue(ctx, actorKey{}, actor{issuer: tokenIssuer, subject: "csc-owner", clientID: "different-client"}))
+	rejected := httptest.NewRecorder()
+	handler.ServeHTTP(rejected, otherClient)
+	if rejected.Code != 400 {
+		t.Fatalf("a different OAuth client got HTTP %d", rejected.Code)
+	}
+	before := signed
+	var cscResult struct{ Signatures []string }
+	cscResponse := call("csc-owner", "POST", cscSignPath, cscSign, 200)
+	read(cscResponse, &cscResult)
+	cscRequestID := cscResponse.Header().Get("X-SignBird-Request-Id")
+	read(call("csc-owner", "GET", path+"/"+cscRequestID, "", 200), &stored)
+	if stored.ID != cscRequestID || stored.Signature != result.Signature || stored.Digest != digest {
+		t.Fatal("CSC response did not identify its persisted signature")
+	}
+	call("bob", "GET", path+"/"+cscRequestID, "", 404)
+	call("csc-owner", "POST", cscSignPath, cscSign, 400)
+	if len(cscResult.Signatures) != 1 || cscResult.Signatures[0] != result.Signature || signed != before+1 {
+		t.Fatal("CSC must produce exactly one signature for the SAD")
+	}
+
+	read(call("csc-owner", "POST", cscAuthorizePath, authorization(cscCounter+1), 200), &sad)
+	if _, err := pool.Exec(ctx, "UPDATE csc_digest_authorizations SET expires_at=now() WHERE subject='csc-owner'"); err != nil {
+		t.Fatal(err)
+	}
+	call("csc-owner", "POST", cscSignPath,
+		`{`+cscDigest+`,"SAD":"`+sad.SAD+`","signAlgo":"`+cscECDSA512+`"}`, 400)
+	if signed != before+1 {
+		t.Fatal("an expired SAD reached the signer")
+	}
+
 	const expiredID = "00000000000000000000000000000003"
 	if _, err := pool.Exec(ctx, `INSERT INTO signature_requests (request_id,issuer,subject,credential_id,key_id,digest,expires_at)
 		SELECT $1,issuer,subject,credential_id,key_id,digest,now()-interval '1 second'
@@ -365,7 +464,7 @@ func TestApprovalLifecycle(t *testing.T) {
 	if stored.Status != "EXPIRED" {
 		t.Fatalf("expected expired legacy request, got %s", stored.Status)
 	}
-	call("alice", "POST", path+"/"+expiredID+"/approve", body(approvalCode), 409)
+	call("alice", "POST", path+"/"+expiredID+"/approve", body(approvalCode), 404)
 }
 
 func randBytes(length int) []byte {

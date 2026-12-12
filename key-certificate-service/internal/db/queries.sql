@@ -51,7 +51,7 @@ WHERE NOT EXISTS (SELECT 1 FROM pkcs12_objects WHERE pkcs12_objects.object_ref =
 ORDER BY key_id FOR UPDATE;
 
 -- name: GetOwnedSigningCredential :one
-SELECT k.key_id, k.object_ref, k.public_key, k.algorithm
+SELECT k.key_id, k.object_ref, k.public_key, k.algorithm, c.certificate_pem, c.chain_pem
 FROM signing_credentials sc
 JOIN keys k ON k.key_id = sc.key_id
 JOIN users u ON u.user_id = k.owner_user_id
@@ -59,6 +59,18 @@ JOIN certificates c ON c.certificate_id = sc.certificate_id AND c.key_id = sc.ke
 WHERE u.issuer = $1 AND u.subject = $2 AND sc.credential_id = $3
   AND k.status = 'ACTIVE' AND k.keystore_id = 'pkcs12-test'
   AND c.not_before <= now() AND c.not_after > now();
+
+-- name: ListOwnedSigningCredentials :many
+SELECT sc.credential_id, k.algorithm, c.certificate_pem, c.chain_pem
+FROM signing_credentials sc
+JOIN keys k ON k.key_id = sc.key_id
+JOIN users u ON u.user_id = k.owner_user_id
+JOIN certificates c ON c.certificate_id = sc.certificate_id AND c.key_id = sc.key_id
+WHERE u.issuer = $1 AND u.subject = $2 AND sc.credential_id > sqlc.arg(after_id)
+  AND k.status = 'ACTIVE' AND k.keystore_id = 'pkcs12-test'
+  AND c.not_before <= now() AND c.not_after > now()
+ORDER BY sc.credential_id
+LIMIT sqlc.arg(page_size);
 
 -- name: UpdateKeyAlias :execrows
 UPDATE keys SET alias = $3 WHERE key_id = $1 AND owner_user_id = $2 AND status = 'ACTIVE';
