@@ -435,7 +435,7 @@ func TestApprovalLifecycle(t *testing.T) {
 	read(cscResponse, &cscResult)
 	cscRequestID := cscResponse.Header().Get("X-SignBird-Request-Id")
 	read(call("csc-owner", "GET", path+"/"+cscRequestID, "", 200), &stored)
-	if stored.ID != cscRequestID || stored.Signature != result.Signature || stored.Digest != digest {
+	if stored.ID != cscRequestID || stored.Signature != result.Signature || stored.Digest != digest || stored.CreatedAt.IsZero() {
 		t.Fatal("CSC response did not identify its persisted signature")
 	}
 	call("bob", "GET", path+"/"+cscRequestID, "", 404)

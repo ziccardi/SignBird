@@ -734,6 +734,11 @@ export interface components {
             digest: string;
             hashAlgorithm: components["schemas"]["HashAlgorithm"];
             signatureScheme: components["schemas"]["SignatureScheme"];
+            /**
+             * Format: date-time
+             * @description Time the history entry was created
+             */
+            createdAt?: string;
             /** Format: date-time */
             expiresAt: string;
             /** @enum {string} */

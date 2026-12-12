@@ -9,11 +9,11 @@ Open the [portal](http://127.0.0.1:5173/) and sign in with `signbird-test` as bo
 Compose starts PostgreSQL, Keycloak, the three Go services, the Java Document Signing Service, and the portal. The bundled realm and credentials are for local development.
 Use `make dev-logs` to follow logs and `make dev-down` to stop the stack. Volumes preserve data between runs.
 
-Use **Sign digest** to sign a hexadecimal digest interactively via CSC with a fresh authenticator code. Signature results, including earlier requests, appear in **Signing requests**.
+Under **Signing**, use **Sign a digest** to sign a hexadecimal digest via CSC with a fresh authenticator code. **Signing requests** shows dates, credential aliases when available, and statuses. The history remains available while the authenticator is disabled. Use **Sign a file** to queue P7M signatures. Each operation shows its next action when it is ready for approval or download.
 
 Assign the optional OpenID Connect client scope `service` to `signbird-web` in Keycloak and enable **Include in token scope**. This applies to new and existing realms. If the portal already has a session, sign out and sign in again to request the scope. Follow the [CSC client setup](../api-service/README.md#csc-digest-signing) and the [Signature Activation Service guide](../signature-activation-service/README.md).
 
-Use the [Document Signing Service guide](../document-signing-service/README.md) to upload and sign a file as P7M.
+See the [Document Signing Service guide](../document-signing-service/README.md) to upload and sign a file as P7M.
 
 To timestamp a file without signing it, open **Timestamp** and choose **File** or **Digest**. Select the hash algorithm, then request and download the DER timestamp token (`.tst`). The browser hashes files locally and sends only the digest to SignBird. For an existing digest, enter its hexadecimal representation. The timestamp operation uses the [configured timestamp authority](../document-signing-service/README.md#timestamp-authority).
 

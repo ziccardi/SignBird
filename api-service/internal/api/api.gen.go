@@ -574,6 +574,8 @@ type ServiceAccountInventory struct {
 
 // SignatureRequest defines model for SignatureRequest.
 type SignatureRequest struct {
+	// CreatedAt Time the history entry was created
+	CreatedAt     *time.Time    `json:"createdAt,omitempty"`
 	CredentialId  string        `json:"credentialId"`
 	Digest        string        `json:"digest"`
 	ExpiresAt     time.Time     `json:"expiresAt"`

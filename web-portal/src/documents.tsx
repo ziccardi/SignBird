@@ -31,6 +31,8 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState('')
   const fileInput = useRef<HTMLInputElement>(null)
+  const approvalForm = useRef<HTMLFormElement>(null)
+  const focusApproval = useRef(false)
   const job = jobs.find(item => item.jobId === selected)
 
   useEffect(() => {
@@ -70,9 +72,35 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
     setSelected(item.jobId)
   }
 
+  useEffect(() => {
+    if (focusApproval.current && job?.status === 'AWAITING_APPROVAL') {
+      approvalForm.current?.querySelector('input')?.focus()
+      focusApproval.current = false
+    }
+  }, [job])
+
+  function selectOperation(id: string) {
+    focusApproval.current = false
+    setSelected(id)
+    setCode('')
+  }
+
+  function openApproval(id: string) {
+    if (selected === id) {
+      approvalForm.current?.querySelector('input')?.focus()
+      return
+    }
+    selectOperation(id)
+    focusApproval.current = true
+  }
+
+  async function downloadSignedFile(item: P7mJob) {
+    downloadBlob(item.filename + '.p7m', await documents.download(item.jobId))
+  }
+
   return <section>
     <header className="intro">
-      <div><h1>P7M signing</h1><p>Upload a file, approve the signature, and download the result when it is ready.</p></div>
+      <div><h1>Sign a file</h1><p>Upload a file, approve the signature, and download the result when it is ready.</p></div>
       <button className="secondary" disabled={busy} onClick={() => void run(async () => setJobs(await documents.list()))}><RefreshCw size={15} /> Refresh</button>
     </header>
     {problem && <p role="alert" className="feedback error">{problem}</p>}
@@ -134,9 +162,17 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
         </section>
         <section className="panel signing-panel">
           <h2>Operations</h2>
-          {jobs.length ? <ul className="signature-list">{jobs.map(item => <li key={item.jobId}>
+          {jobs.length ? <ul className="signature-list">{jobs.map(item => <li className="operation-entry" key={item.jobId}>
             <button className="secondary" aria-pressed={selected === item.jobId} disabled={busy}
-              onClick={() => { setSelected(item.jobId); setCode('') }}><span className="break-value">{item.filename}</span><small>{statuses[item.status]}</small></button>
+              onClick={() => selectOperation(item.jobId)}><span className="break-value">{item.filename}</span><small>{statuses[item.status]}</small></button>
+            {(item.status === 'AWAITING_APPROVAL' || item.status === 'READY') && <div className="operation-actions">
+              {item.status === 'AWAITING_APPROVAL' && <button type="button" className="primary" disabled={busy}
+                aria-label={`Approve signature for ${item.filename}`} onClick={() => openApproval(item.jobId)}>Approve signature</button>}
+              {item.status === 'READY' && <button type="button" className="primary" disabled={busy}
+                aria-label={`Download signed file ${item.filename}`} onClick={() => void run(() => downloadSignedFile(item))}>
+                <ArrowDownToLine size={16} aria-hidden="true" /> Download signed file
+              </button>}
+            </div>}
           </li>)}</ul> : <p>No operations.</p>}
         </section>
       </div>
@@ -153,7 +189,7 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
             <div><dt>Status</dt><dd role="status">{statuses[job.status]}</dd></div>
             <div><dt>Expires</dt><dd>{new Date(job.expiresAt).toLocaleString('en-GB')}</dd></div>
           </dl>
-          {job.status === 'AWAITING_APPROVAL' && <form className="signing-form" onSubmit={event => {
+          {job.status === 'AWAITING_APPROVAL' && <form ref={approvalForm} className="signing-form" onSubmit={event => {
             event.preventDefault()
             const submitted = code
             setCode('')
@@ -163,9 +199,8 @@ export function DocumentSigningPanel({ documents, keys, loadKey }: {
             <button className="primary" disabled={busy}>Approve signature</button>
             <p>For first-time use, <a href="#authenticator">set up your authenticator</a>.</p>
           </form>}
-          {job.status === 'READY' && <button className="primary" disabled={busy} onClick={() => void run(async () => {
-            downloadBlob(job.filename + '.p7m', await documents.download(job.jobId))
-          })}><ArrowDownToLine size={16} /> Download P7M</button>}
+          {job.status === 'READY' && <button className="primary" disabled={busy}
+            onClick={() => void run(() => downloadSignedFile(job))}><ArrowDownToLine size={16} aria-hidden="true" /> Download signed file</button>}
         </> : <p>Select an operation.</p>}
       </section>
     </div>

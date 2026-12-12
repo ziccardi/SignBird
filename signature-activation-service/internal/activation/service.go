@@ -37,6 +37,7 @@ type signatureRequest struct {
 	Digest          string    `json:"digest"`
 	HashAlgorithm   string    `json:"hashAlgorithm"`
 	SignatureScheme string    `json:"signatureScheme"`
+	CreatedAt       time.Time `json:"createdAt"`
 	ExpiresAt       time.Time `json:"expiresAt"`
 	Status          string    `json:"status"`
 	Signature       string    `json:"signature,omitempty"`
@@ -46,11 +47,11 @@ type scanner interface {
 	Scan(...any) error
 }
 
-const requestColumns = "request_id, credential_id, key_id, digest, expires_at, signature, hash_algorithm, signature_scheme"
+const requestColumns = "request_id, credential_id, key_id, digest, created_at, expires_at, signature, hash_algorithm, signature_scheme"
 
 func scanRequest(row scanner) (signatureRequest, error) {
 	item := signatureRequest{Status: "PENDING"}
-	err := row.Scan(&item.ID, &item.CredentialID, &item.KeyID, &item.Digest, &item.ExpiresAt, &item.Signature, &item.HashAlgorithm, &item.SignatureScheme)
+	err := row.Scan(&item.ID, &item.CredentialID, &item.KeyID, &item.Digest, &item.CreatedAt, &item.ExpiresAt, &item.Signature, &item.HashAlgorithm, &item.SignatureScheme)
 	if item.Signature != "" {
 		item.Status = "SIGNED"
 	} else if !time.Now().Before(item.ExpiresAt) {
